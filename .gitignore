@@ -1,0 +1,25 @@
+# Cloned external tools and Python virtualenvs
+tools/
+.venv/
+__pycache__/
+*.pyc
+
+# Raw partition dumps, firmware archives, build dirs, private AVB keys, and APKs
+dumps/
+work/
+out/
+keys/
+apks/*.apk
+apks/*.idsig
+da_files/*.bin
+da_files/*.rar
+da_files/*.zip
+da_files/*.7z
+da_files/*.auth
+da_files/*.url
+da_files/extracted/
+
+# Local diagnostic logs (keep directory via .gitkeep)
+evidence/logs/*.log
+evidence/logs/*.txt
+/logs/

@@ -1,0 +1,30 @@
+# borag offgrid-keychain — Fail-closed Off-Grid persistence from millisecond 0 (survives Factory Reset)
+# Executed by init in Magisk permissive domain u:r:magisk:s0.
+
+# 1. Stop GPS / Connsys / diagnostic loggers before Android framework starts
+on boot
+    stop mnld
+    stop agpsd
+    stop lbs_dbg
+    stop connsyslogger
+    stop emdlogger1
+    stop mobile_log_d
+    stop wificond
+    stop vendor.wifi_hal_legacy
+    stop wlan_assistant
+    stop bluetooth-1-1
+    stop wmt_launcher
+
+# 2. The instant MediaTek wmt_loader marks Connsys ready and vendor .rc loads radio .ko modules,
+#    immediately stop Connsys daemons and unload all 6 radio/RF modules BEFORE Launcher/GPS start.
+on property:vendor.connsys.driver.ready=yes
+    stop wlan_assistant
+    stop wmt_launcher
+    stop mnld
+    stop agpsd
+    stop lbs_dbg
+    exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-radios off-early
+
+# 3. Fail-safe final enforcement + one-time OOB app/preference seeding on boot_completed
+on property:sys.boot_completed=1
+    exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh

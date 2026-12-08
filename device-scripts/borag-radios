@@ -1,0 +1,191 @@
+#!/system/bin/sh
+# borag-radios — Fail-closed Off-Grid wireless & modem toggle for Motorola Moto E22 (MT6765H)
+#
+# Usage:
+#   borag-radios off            Unload all 7 Connsys .ko modules + silence RIL/IMS/GPS/loggers
+#   borag-radios on [--wifi]    Reload Connsys .ko modules & Wi-Fi/BT daemons (temporary until reboot)
+#   borag-radios status         Show loaded modules, radio daemons, rfkill, and network interfaces
+#
+# Preserves:
+#   - USB-C hub Ethernet (RTL8152 / AX8817x built-in) and USB HID gadget (CONFIG_USB_CONFIGFS_F_HID)
+#   - Audio HAL (/dev/ccci_aud) and stock vendor_a modules (fpsgo, trace_mmstat, mt6357_accdet)
+
+MOD_DIR="/vendor/lib/modules"
+
+CONNSYS_SVCS="wificond vendor.wifi_hal_legacy wlan_assistant bluetooth-1-1 mnld agpsd lbs_dbg connsyslogger wmt_launcher"
+LOGGER_SVCS="emdlogger1 mobile_log_d"
+
+# NOTE: Do NOT rmmod wmt_drv — its kernel module_exit deadlocks in osal_thread_destroy/kthread_stop.
+# Unloading all 5 radio leaf modules + connfem removes Wi-Fi, BT, GPS, FM & RF front-end from the kernel.
+CONNSYS_MODS_UNLOAD="wlan_drv_gen4m wmt_chrdev_wifi bt_drv_connac1x gps_drv fmradio_drv_mt6631 connfem"
+CONNSYS_MODS_LOAD="connfem.ko bt_drv_connac1x.ko fmradio_drv_mt6631.ko gps_drv.ko wmt_chrdev_wifi.ko wlan_drv_gen4m.ko"
+
+stop_svc() {
+    svc="$1"
+    state="$(getprop "init.svc.${svc}")"
+    if [ -n "$state" ] && [ "$state" != "stopped" ]; then
+        stop "$svc" 2>/dev/null || true
+    fi
+}
+
+start_svc() {
+    svc="$1"
+    state="$(getprop "init.svc.${svc}")"
+    if [ -n "$state" ] && [ "$state" != "running" ]; then
+        start "$svc" 2>/dev/null || true
+    fi
+}
+
+mod_loaded() {
+    grep -q "^${1} " /proc/modules 2>/dev/null
+}
+
+do_off_early() {
+    # Fast kernel/daemon-only unload triggered immediately on vendor.connsys.driver.ready=yes
+    # before system_server / LocationManager / GPS ever start (no svc/am/settings calls).
+    for s in $CONNSYS_SVCS $LOGGER_SVCS; do
+        stop_svc "$s"
+    done
+    # Brief retry loop so modules inserted by vendor init .rc right after driver.ready=yes are caught
+    for _pass in 1 2; do
+        for m in $CONNSYS_MODS_UNLOAD; do
+            if mod_loaded "$m"; then
+                rmmod "$m" 2>/dev/null || true
+            fi
+        done
+        sleep 1
+    done
+    for r in /sys/class/rfkill/rfkill*; do
+        [ -w "${r}/state" ] && echo 0 > "${r}/state" 2>/dev/null || true
+    done
+    setprop sys.borag.radios off-early 2>/dev/null || true
+}
+
+do_off() {
+    echo "[borag-radios] Entering Off-Grid mode..."
+
+    # 1. Disable Android framework wireless toggles + power down baseband RF cleanly via airplane mode
+    svc wifi disable 2>/dev/null || true
+    svc bluetooth disable 2>/dev/null || true
+    svc data disable 2>/dev/null || true
+    settings put global airplane_mode_on 1 2>/dev/null || true
+    am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true --user 0 >/dev/null 2>&1 || true
+
+    # Brief pause so RIL finishes AT+CFUN=0 before stopping RIL/IMS daemons
+    sleep 1
+
+    # 2. Stop Connsys userspace daemons (Wi-Fi, BT, GPS, WMT launcher, Connsys logger)
+    for s in $CONNSYS_SVCS; do
+        stop_svc "$s"
+    done
+
+    # 3. Stop diagnostic loggers (keep vendor.ril-daemon-mtk idle in airplane_mode_on=1
+    #    so baseband RF is powered down via AT+CFUN=0 without triggering com.android.phone/hwservicemanager loops)
+    for s in $LOGGER_SVCS; do
+        stop_svc "$s"
+    done
+
+    # 4. Unload all 5 MediaTek Connsys radio modules + connfem in strict dependency order
+    sleep 1
+    for m in $CONNSYS_MODS_UNLOAD; do
+        if mod_loaded "$m"; then
+            rmmod "$m" 2>/dev/null || { sleep 1; rmmod "$m" 2>/dev/null || echo "  [warn] could not rmmod $m"; }
+        fi
+    done
+
+    # 5. Soft-block any remaining rfkill switches
+    for r in /sys/class/rfkill/rfkill*; do
+        [ -w "${r}/state" ] && echo 0 > "${r}/state" 2>/dev/null || true
+    done
+
+    setprop sys.borag.radios off 2>/dev/null || true
+    echo "[borag-radios] Off-Grid active."
+}
+
+do_on() {
+    ENABLE_WIFI=0
+    [ "${1:-}" = "--wifi" ] && ENABLE_WIFI=1
+
+    echo "[borag-radios] Re-enabling Connsys radios (temporary until reboot)..."
+
+    # 1. Reload all 7 Connsys modules in dependency order
+    for ko in $CONNSYS_MODS_LOAD; do
+        m="${ko%.ko}"
+        if ! mod_loaded "$m"; then
+            insmod "${MOD_DIR}/${ko}" 2>/dev/null || echo "  [warn] could not insmod $ko"
+        fi
+    done
+
+    # 2. Start Connsys userspace daemons (skip loggers & cellular RIL unless needed)
+    start_svc wmt_launcher
+    sleep 1
+    start_svc vendor.wifi_hal_legacy
+    start_svc wificond
+    start_svc wlan_assistant
+    start_svc bluetooth-1-1
+
+    # 3. Clear airplane mode
+    settings put global airplane_mode_on 0 2>/dev/null || true
+    am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false --user 0 >/dev/null 2>&1 || true
+
+    if [ "$ENABLE_WIFI" -eq 1 ]; then
+        sleep 1
+        svc wifi enable 2>/dev/null || true
+    fi
+
+    setprop sys.borag.radios on 2>/dev/null || true
+    echo "[borag-radios] Radios ON (fail-closed: will return to Off-Grid on next reboot)."
+}
+
+do_status() {
+    echo "=== borag-radios status ==="
+    echo "Mode prop        : $(getprop sys.borag.radios)"
+    echo "Airplane mode    : $(settings get global airplane_mode_on 2>/dev/null)"
+    echo ""
+    echo "--- Connsys kernel modules ---"
+    loaded_cnt=0
+    for m in $CONNSYS_MODS_UNLOAD; do
+        if mod_loaded "$m"; then
+            echo "  [LOADED]   $m"
+            loaded_cnt=$((loaded_cnt + 1))
+        else
+            echo "  [UNLOADED] $m"
+        fi
+    done
+    echo "  Total Connsys radio modules loaded: ${loaded_cnt}/6 (wmt_drv core stays idle)"
+    echo ""
+    echo "--- Running Connsys/logger daemons ---"
+    running_cnt=0
+    for s in $CONNSYS_SVCS $LOGGER_SVCS; do
+        st="$(getprop "init.svc.${s}")"
+        if [ "$st" = "running" ]; then
+            echo "  [RUNNING]  $s"
+            running_cnt=$((running_cnt + 1))
+        fi
+    done
+    [ "$running_cnt" -eq 0 ] && echo "  (none running)"
+    echo ""
+    echo "--- rfkill ---"
+    found_rf=0
+    for r in /sys/class/rfkill/rfkill*; do
+        if [ -d "$r" ]; then
+            echo "  $(basename "$r"): type=$(cat "$r/type") state=$(cat "$r/state")"
+            found_rf=1
+        fi
+    done
+    [ "$found_rf" -eq 0 ] && echo "  (no rfkill devices)"
+    echo ""
+    echo "--- Network interfaces ---"
+    ip -brief addr 2>/dev/null | grep -v "ccmni" || true
+}
+
+case "${1:-status}" in
+    off-early) do_off_early ;;
+    off)       do_off ;;
+    on)        do_on "${2:-}" ;;
+    status)    do_status ;;
+    *)
+        echo "Usage: borag-radios {off|off-early|on [--wifi]|status}"
+        exit 1
+        ;;
+esac

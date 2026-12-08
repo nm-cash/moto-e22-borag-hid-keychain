@@ -1,0 +1,208 @@
+#!/system/bin/sh
+# borag-hid — USB HID Boot Keyboard Gadget controller for Motorola Moto E22 (MT6765H / musb-hdrc)
+# Requires 4-byte f_hid hidg_alloc() fix in boot_a.img (scripts/patch_boot_hid.py).
+#
+# Usage:
+#   borag-hid adb+hid   Composite ADB + HID Boot Keyboard (/dev/hidg0) on 0x0e8d:0x201c
+#   borag-hid hid-only  Pure USB Keyboard (stops adbd, 0x1d6b:0x0104, 100 mA, no phone ID)
+#   borag-hid reset     Restore stock Motorola ADB USB profile (0x0e8d:0x201c)
+#   borag-hid ufp       Request USB-C port0 Peripheral (UFP/sink) role for C-to-C cables
+#   borag-hid status    Show UDC, linked functions, hid.gs0 attrs, /dev/hidg*, and USB-C role
+#   borag-hid test      Send a safe test string ("ok\n") to /dev/hidg0 after 2 seconds
+
+trap '' HUP
+set -e
+
+MODE="${1:-status}"
+G="/config/usb_gadget/g1"
+FUNC="$G/functions/hid.gs0"
+CFG="$G/configs/b.1"
+DESC_FILE="/product/share/borag-oob/kbd63.desc"
+UDC_NAME="musb-hdrc"
+
+find_hidg() {
+    for d in /dev/hidg0 /dev/hidg1 /dev/hidg*; do
+        [ -e "$d" ] && { echo "$d"; return 0; }
+    done
+    return 1
+}
+
+write_desc() {
+    if [ -f "$DESC_FILE" ]; then
+        dd if="$DESC_FILE" of="$FUNC/report_desc" bs=63 count=1 2>/dev/null
+    else
+        # Fallback: materialize 63-byte descriptor to temp file first so write() is atomic
+        TMPD="/dev/.kbd63.desc"
+        printf '\x05\x01\x09\x06\xa1\x01\x05\x07\x19\xe0\x29\xe7\x15\x00\x25\x01\x75\x01\x95\x08\x81\x02\x95\x01\x75\x08\x81\x03\x95\x05\x75\x01\x05\x08\x19\x01\x29\x05\x91\x02\x95\x01\x75\x03\x91\x03\x95\x06\x75\x08\x15\x00\x25\x65\x05\x07\x19\x00\x29\x65\x81\x00\xc0' > "$TMPD"
+        dd if="$TMPD" of="$FUNC/report_desc" bs=63 count=1 2>/dev/null
+        rm -f "$TMPD"
+    fi
+}
+
+show_status() {
+    echo "=== borag-hid status ==="
+    echo "Mode             : $(getprop sys.borag.hid 2>/dev/null || echo stock)"
+    echo "UDC active       : $(cat "$G/UDC" 2>/dev/null || echo none)"
+    echo "VID:PID          : $(cat "$G/idVendor" 2>/dev/null):$(cat "$G/idProduct" 2>/dev/null)"
+    echo "adbd             : $(getprop init.svc.adbd 2>/dev/null)"
+    echo "--- Active config functions ---"
+    ls -la "$CFG/" 2>/dev/null | grep -E " -> " || echo "  (none)"
+    echo "--- hid.gs0 attrs ---"
+    for f in protocol subclass report_length dev; do
+        [ -f "$FUNC/$f" ] && echo "  $f=$(cat "$FUNC/$f" 2>/dev/null)"
+    done
+    echo "--- /dev/hidg* ---"
+    ls -la /dev/hidg* 2>/dev/null || echo "  (no /dev/hidg* node)"
+    echo "--- USB-C port0 ---"
+    for f in port_type data_role power_role; do
+        [ -f "/sys/class/typec/port0/$f" ] && echo "  $f=$(cat "/sys/class/typec/port0/$f" 2>/dev/null)"
+    done
+}
+
+force_ufp() {
+    for p in /sys/class/typec/port*; do
+        [ -d "$p" ] || continue
+        [ -w "$p/data_role" ] && echo "device" > "$p/data_role" 2>/dev/null || true
+        [ -w "$p/power_role" ] && echo "sink" > "$p/power_role" 2>/dev/null || true
+    done
+}
+
+send_test() {
+    DEV="$(find_hidg || true)"
+    if [ -z "$DEV" ]; then
+        echo "[!] No /dev/hidg* found. Activate ADB+HID or HID-Only first."
+        exit 1
+    fi
+    echo "[*] Sending 'ok' + Enter to $DEV in 2s..."
+    sleep 2
+    printf '\x00\x00\x12\x00\x00\x00\x00\x00' > "$DEV"
+    printf '\x00\x00\x00\x00\x00\x00\x00\x00' > "$DEV"
+    printf '\x00\x00\x0e\x00\x00\x00\x00\x00' > "$DEV"
+    printf '\x00\x00\x00\x00\x00\x00\x00\x00' > "$DEV"
+    printf '\x00\x00\x28\x00\x00\x00\x00\x00' > "$DEV"
+    printf '\x00\x00\x00\x00\x00\x00\x00\x00' > "$DEV"
+    echo "[+] Test keystrokes sent."
+}
+
+UDC="$(ls /sys/class/udc 2>/dev/null | head -n 1)"
+[ -n "$UDC" ] || UDC="$UDC_NAME"
+
+case "$MODE" in
+    status)
+        show_status
+        exit 0
+        ;;
+    ufp)
+        force_ufp
+        echo "[+] Requested USB-C UFP (device/sink) role."
+        exit 0
+        ;;
+    test)
+        send_test
+        exit 0
+        ;;
+    reset)
+        echo "" > "$G/UDC" 2>/dev/null || true
+        for f in "$CFG"/f* "$CFG"/hid.*; do
+            [ -L "$f" ] && rm -f "$f"
+        done
+        echo 1 > "$G/os_desc/use" 2>/dev/null || true
+        echo 0x0200 > "$G/bcdUSB" 2>/dev/null || true
+        echo 0x0E8D > "$G/idVendor" 2>/dev/null || true
+        echo 0x201C > "$G/idProduct" 2>/dev/null || true
+        echo 500 > "$CFG/MaxPower" 2>/dev/null || true
+        echo 0x80 > "$CFG/bmAttributes" 2>/dev/null || true
+        echo "$(getprop ro.product.manufacturer)" > "$G/strings/0x409/manufacturer" 2>/dev/null || true
+        echo "$(getprop ro.product.model)" > "$G/strings/0x409/product" 2>/dev/null || true
+        echo "adb" > "$CFG/strings/0x409/configuration" 2>/dev/null || true
+        start adbd 2>/dev/null || true
+        i=0
+        while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 20 ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        ln -s "$G/functions/ffs.adb" "$CFG/f1"
+        echo "$UDC" > "$G/UDC"
+        setprop sys.borag.hid stock 2>/dev/null || true
+        echo "[+] Restored stock ADB USB profile (0x0e8d:0x201c)."
+        exit 0
+        ;;
+    adb+hid|hid-only)
+        ;;
+    *)
+        echo "Usage: borag-hid {adb+hid|hid-only|reset|ufp|status|test}"
+        exit 1
+        ;;
+esac
+
+rebind_udc() {
+    if [ -z "$(cat "$G/UDC" 2>/dev/null)" ]; then
+        echo "$UDC" > "$G/UDC" 2>/dev/null || true
+    fi
+}
+trap rebind_udc EXIT
+
+# 1. Detach UDC and unlink all existing functions cleanly
+echo "" > "$G/UDC" 2>/dev/null || true
+for f in "$CFG"/f* "$CFG"/hid.*; do
+    [ -L "$f" ] && rm -f "$f"
+done
+
+# 2. Configure hid.gs0 as strict USB HID 1.11 Boot Keyboard (63-byte atomic report_desc)
+mkdir -p "$FUNC"
+echo 1 > "$FUNC/protocol"
+echo 1 > "$FUNC/subclass"
+echo 8 > "$FUNC/report_length"
+write_desc
+
+# 3. Apply mode-specific USB descriptors & links (avoid touching sys.usb.config so init.mt6765.usb.rc never clobbers)
+if [ "$MODE" = "hid-only" ]; then
+    stop adbd 2>/dev/null || true
+    echo 0 > "$G/os_desc/use" 2>/dev/null || true
+    echo 0x0110 > "$G/bcdUSB" 2>/dev/null || true
+    echo 0x00 > "$G/bDeviceClass" 2>/dev/null || true
+    echo 0x00 > "$G/bDeviceSubClass" 2>/dev/null || true
+    echo 0x00 > "$G/bDeviceProtocol" 2>/dev/null || true
+    echo 0x1d6b > "$G/idVendor" 2>/dev/null || true
+    echo 0x0104 > "$G/idProduct" 2>/dev/null || true
+    echo 0x0100 > "$G/bcdDevice" 2>/dev/null || true
+    echo "Generic" > "$G/strings/0x409/manufacturer" 2>/dev/null || true
+    echo "USB Keyboard" > "$G/strings/0x409/product" 2>/dev/null || true
+    echo 100 > "$CFG/MaxPower" 2>/dev/null || true
+    echo 0xa0 > "$CFG/bmAttributes" 2>/dev/null || true
+    echo "USB Keyboard" > "$CFG/strings/0x409/configuration" 2>/dev/null || true
+    ln -s "$FUNC" "$CFG/f1"
+else
+    start adbd 2>/dev/null || true
+    i=0
+    while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 20 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    echo 0x0200 > "$G/bcdUSB" 2>/dev/null || true
+    echo 0x00 > "$G/bDeviceClass" 2>/dev/null || true
+    echo 0x00 > "$G/bDeviceSubClass" 2>/dev/null || true
+    echo 0x00 > "$G/bDeviceProtocol" 2>/dev/null || true
+    echo 0x0E8D > "$G/idVendor" 2>/dev/null || true
+    echo 0x201C > "$G/idProduct" 2>/dev/null || true
+    echo 500 > "$CFG/MaxPower" 2>/dev/null || true
+    echo 0x80 > "$CFG/bmAttributes" 2>/dev/null || true
+    echo "adb_hid" > "$CFG/strings/0x409/configuration" 2>/dev/null || true
+    ln -s "$G/functions/ffs.adb" "$CFG/f1"
+    ln -s "$FUNC" "$CFG/f2"
+fi
+
+# 4. Rebind UDC
+echo "$UDC" > "$G/UDC"
+setprop sys.borag.hid "$MODE" 2>/dev/null || true
+
+sleep 1
+DEV="$(find_hidg || true)"
+if [ -n "$DEV" ]; then
+    chmod 0600 "$DEV"
+    echo "[+] SUCCESS: $DEV ready (mode=$MODE, root-only 0600)"
+    ls -la "$DEV"
+else
+    echo "[!] /dev/hidg* did not appear."
+    exit 1
+fi
