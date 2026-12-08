@@ -28,3 +28,7 @@ on property:vendor.connsys.driver.ready=yes
 # 3. Fail-safe final enforcement + one-time OOB app/preference seeding on boot_completed
 on property:sys.boot_completed=1
     exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh
+
+# 4. Pre-rotate wallpaper on clean shutdown/reboot (0 ms boot cost; Monet palette ready from boot ms 0)
+on property:sys.shutdown.requested=*
+    exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh --shutdown

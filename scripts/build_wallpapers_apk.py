@@ -27,8 +27,8 @@ APKTOOLS = Path("/home/student/Downloads/moto-e20-hid-kernel/super-work/apktools
 MANIFEST_XML = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.borag.wallpapers"
-    android:versionCode="2"
-    android:versionName="2.0">
+    android:versionCode="3"
+    android:versionName="2.1">
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
@@ -54,7 +54,10 @@ MANIFEST_XML = """<?xml version="1.0" encoding="utf-8"?>
             android:name=".RandomWallpaperReceiver"
             android:exported="true">
             <intent-filter>
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+                <action android:name="android.intent.action.QUICKBOOT_POWEROFF" />
                 <action android:name="com.borag.wallpapers.ACTION_ROTATE" />
+                <action android:name="com.borag.wallpapers.ACTION_WAKE" />
             </intent-filter>
         </receiver>
 
@@ -135,13 +138,13 @@ COLORS_DARK_XML = """<?xml version="1.0" encoding="utf-8"?>
 
 STRINGS_EN_XML = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GW 12 Art Wallpapers</string>
-    <string name="gallery_label">GW 12 Art</string>
-    <string name="header_title">GW 12 Art (%1$d)</string>
+    <string name="app_name">Art by Google Pixel</string>
+    <string name="gallery_label">Art by Google Pixel</string>
+    <string name="header_title">Art by Google Pixel (%1$d)</string>
     <string name="rotate_on">Rotate: ON</string>
     <string name="rotate_off">Rotate: OFF</string>
-    <string name="toast_rotate_on">Random boot wallpaper rotation: ON</string>
-    <string name="toast_rotate_off">Random boot wallpaper rotation: OFF</string>
+    <string name="toast_rotate_on">Wallpaper rotation on reboot/shutdown: ON</string>
+    <string name="toast_rotate_off">Wallpaper rotation on reboot/shutdown: OFF</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_apply">Set wallpaper</string>
     <string name="dialog_title">Set wallpaper</string>
@@ -156,13 +159,13 @@ STRINGS_EN_XML = """<?xml version="1.0" encoding="utf-8"?>
 
 STRINGS_ES_XML = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Fondos GW 12 Art</string>
-    <string name="gallery_label">GW 12 Art</string>
-    <string name="header_title">GW 12 Art (%1$d)</string>
+    <string name="app_name">Arte de Google Pixel</string>
+    <string name="gallery_label">Arte de Google Pixel</string>
+    <string name="header_title">Arte de Google Pixel (%1$d)</string>
     <string name="rotate_on">Rotar: ON</string>
     <string name="rotate_off">Rotar: OFF</string>
-    <string name="toast_rotate_on">Rotación aleatoria al reiniciar: ON</string>
-    <string name="toast_rotate_off">Rotación aleatoria al reiniciar: OFF</string>
+    <string name="toast_rotate_on">Rotación al reiniciar/apagar: ON</string>
+    <string name="toast_rotate_off">Rotación al reiniciar/apagar: OFF</string>
     <string name="btn_cancel">Cancelar</string>
     <string name="btn_apply">Aplicar fondo</string>
     <string name="dialog_title">Establecer fondo de pantalla</string>
@@ -274,7 +277,7 @@ public class WallpaperGalleryActivity extends Activity {
         LinearLayout mainCol = new LinearLayout(this);
         mainCol.setOrientation(LinearLayout.VERTICAL);
 
-        // Material You Header with title + boot-rotation tonal pill toggle
+        // Material You Header with title + reboot/shutdown rotation tonal pill toggle
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -283,10 +286,14 @@ public class WallpaperGalleryActivity extends Activity {
         TextView title = new TextView(this);
         title.setText(getString(R.string.header_title, mFiles.size()));
         title.setTextColor(cOnSurface);
-        title.setTextSize(21f);
+        title.setTextSize(17.5f);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        header.addView(title, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.rightMargin = dp(8);
+        header.addView(title, tLp);
 
         final SharedPreferences prefs = getSharedPreferences("borag_wp", MODE_PRIVATE);
         final Button rotBtn = new Button(this);
@@ -611,6 +618,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.InputStream;
@@ -621,15 +629,33 @@ import java.util.List;
 
 public class RandomWallpaperReceiver extends BroadcastReceiver {
     private static final String TAG = "BoragWallpapers";
+    private static final String ACTION_WAKE = "com.borag.wallpapers.ACTION_WAKE";
+    private static long sLastRotateElapsedMs = 0L;
 
     @Override
     public void onReceive(final Context context, final Intent intent) {
+        final String action = intent != null ? intent.getAction() : null;
+        if (ACTION_WAKE.equals(action)) {
+            Log.i(TAG, "Initialized wallpaper rotation receiver (un-stopped)");
+            return;
+        }
+
         final SharedPreferences prefs = context.getSharedPreferences("borag_wp", Context.MODE_PRIVATE);
         boolean force = intent != null && intent.getBooleanExtra("force", false);
         if (!force && !prefs.getBoolean("rotate_on_boot", true)) {
-            Log.i(TAG, "Boot wallpaper rotation disabled by user");
+            Log.i(TAG, "Shutdown/reboot wallpaper rotation disabled by user");
             return;
         }
+
+        final long now = SystemClock.elapsedRealtime();
+        if (!force && sLastRotateElapsedMs > 0L && (now - sLastRotateElapsedMs) < 15000L) {
+            Log.i(TAG, "Skipping duplicate shutdown rotation within 15s (" + action + ")");
+            return;
+        }
+        sLastRotateElapsedMs = now;
+
+        final boolean isShutdown = Intent.ACTION_SHUTDOWN.equals(action)
+                || "android.intent.action.QUICKBOOT_POWEROFF".equals(action);
 
         final PendingResult pr = goAsync();
         new Thread(new Runnable() {
@@ -650,13 +676,18 @@ public class RandomWallpaperReceiver extends BroadcastReceiver {
                     String chosen = pool.get(new SecureRandom().nextInt(pool.size()));
                     try (InputStream is = context.getAssets().open("wallpapers/" + chosen)) {
                         WallpaperManager wm = WallpaperManager.getInstance(context);
-                        wm.setStream(is, null, true,
+                        // allowBackup=false avoids unnecessary BackupManager IPC during shutdown
+                        wm.setStream(is, null, false,
                                 WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK);
-                        prefs.edit().putString("last_wp", chosen).apply();
-                        Log.i(TAG, "Rotated boot wallpaper to: " + chosen);
+                        prefs.edit().putString("last_wp", chosen).commit();
+                        Log.i(TAG, "Pre-rotated wallpaper on " + action + " to: " + chosen);
+                        if (isShutdown) {
+                            // Brief grace window so ThemeOverlayController persists Monet palette before unmount
+                            try { Thread.sleep(350L); } catch (InterruptedException ignored) {}
+                        }
                     }
                 } catch (Exception e) {
-                    Log.e(TAG, "Failed to rotate wallpaper", e);
+                    Log.e(TAG, "Failed to rotate wallpaper on " + action, e);
                 } finally {
                     pr.finish();
                 }

@@ -10,6 +10,19 @@ log_msg() {
     log -t "$LOG_TAG" "$1" 2>/dev/null || true
 }
 
+# Fast path: triggered by init on property:sys.shutdown.requested=* (Power Menu Restart/Power Off or svc power reboot)
+if [ "${1:-}" = "--shutdown" ]; then
+    REQ="$(getprop sys.shutdown.requested 2>/dev/null)"
+    [ -n "$REQ" ] || exit 0
+    log_msg "Shutdown requested ($REQ) — pre-rotating wallpaper for next boot"
+    if /system/bin/pm path com.borag.wallpapers >/dev/null 2>&1; then
+        /system/bin/am broadcast -a com.borag.wallpapers.ACTION_ROTATE \
+            -n com.borag.wallpapers/.RandomWallpaperReceiver \
+            --include-stopped-packages --user 0 >/dev/null 2>&1 || true
+    fi
+    exit 0
+fi
+
 get_pkg_uid() {
     dumpsys package "$1" 2>/dev/null | grep -m1 "userId=" | sed 's/.*userId=\([0-9]*\).*/\1/'
 }
@@ -101,14 +114,14 @@ EOF
         fi
     fi
 
-    touch "$PREFS_MARKER"
-else
-    # 4. On every reboot AFTER initial Factory Reset boot, rotate randomly through GW 12 Art wallpapers
-    #    (unless user toggled 'Rotar: OFF' inside GW 12 Art gallery)
+    # 3c. Un-stop BoragWallpapers once after Factory Reset so ACTION_SHUTDOWN is delivered cleanly
+    #     (zero wallpaper work at boot; rotation happens on clean shutdown/reboot instead).
     if pm path com.borag.wallpapers >/dev/null 2>&1; then
-        am broadcast -a com.borag.wallpapers.ACTION_ROTATE \
+        am broadcast -a com.borag.wallpapers.ACTION_WAKE \
             -n com.borag.wallpapers/.RandomWallpaperReceiver \
             --include-stopped-packages --user 0 >/dev/null 2>&1 || true
-        log_msg "Triggered random boot wallpaper rotation"
+        log_msg "Initialized BoragWallpapers ACTION_SHUTDOWN receiver"
     fi
+
+    touch "$PREFS_MARKER"
 fi
