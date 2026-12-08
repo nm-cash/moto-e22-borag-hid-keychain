@@ -3,8 +3,11 @@ package com.borag.keychain;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,6 +18,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
@@ -31,21 +35,29 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Borag Keychain — Pure USB HID Keyboard Injector + USB/Off-Grid Control Panel.
- * Zero INTERNET permission, FLAG_SECURE, no password vault on disk.
- * Optimized for KeePassDX Magikeyboard (InputConnection) and Binary Eye (ACTION_SEND).
+ * Borag Keychain v2.0 — Material You (Android 12 Dynamic Color) USB HID Injector + Control Panel.
+ * Zero INTERNET permission, FLAG_SECURE, bilingual EN/ES following system locale.
  */
 public class MainActivity extends Activity {
 
-    private static final int BG_DARK    = 0xFF121212;
-    private static final int CARD_DARK  = 0xFF1C1F1D;
-    private static final int BTN_DARK   = 0xFF282C29;
-    private static final int GREEN_PRI  = 0xFF2E7D32;
-    private static final int GREEN_DIM  = 0xFF1B5E20;
-    private static final int AMBER_WARN = 0xFFB26A00;
-    private static final int RED_DANGER = 0xFF9A2A2A;
-    private static final int TXT_MAIN   = 0xFFE6E1E5;
-    private static final int TXT_SUB    = 0xFF9EA6A0;
+    private int cSurface;
+    private int cSurfaceContainer;
+    private int cSurfaceHigh;
+    private int cSurfaceInput;
+    private int cOutline;
+    private int cPrimary;
+    private int cOnPrimary;
+    private int cPrimaryContainer;
+    private int cOnPrimaryContainer;
+    private int cSecondaryContainer;
+    private int cOnSecondaryContainer;
+    private int cTertiaryContainer;
+    private int cOnTertiaryContainer;
+    private int cOnSurface;
+    private int cOnSurfaceVariant;
+    private int cErrorContainer;
+    private int cOnErrorContainer;
+    private int cRipple;
 
     private final ExecutorService mExec = Executors.newSingleThreadExecutor();
     private final Handler mMain = new Handler(Looper.getMainLooper());
@@ -88,11 +100,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Prevent screenshots and hide secrets in Recents
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        getWindow().setStatusBarColor(BG_DARK);
-        getWindow().setNavigationBarColor(BG_DARK);
+
+        loadMaterialYouTokens();
+        getWindow().setStatusBarColor(cSurface);
+        getWindow().setNavigationBarColor(cSurface);
 
         mPrefs = getSharedPreferences("borag_keychain", MODE_PRIVATE);
         mLayout = mPrefs.getInt("layout", HidKeyboard.LAYOUT_LATAM);
@@ -101,8 +114,39 @@ public class MainActivity extends Activity {
         mAppendEnter = mPrefs.getBoolean("append_enter", false);
 
         setContentView(buildUi());
+
+        boolean isNight = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        WindowInsetsController ctrl = getWindow().getDecorView().getWindowInsetsController();
+        if (ctrl != null) {
+            int lightFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            ctrl.setSystemBarsAppearance(isNight ? 0 : lightFlags, lightFlags);
+        }
+
         refreshHidBadge();
         handleIncomingIntent(getIntent());
+    }
+
+    private void loadMaterialYouTokens() {
+        cSurface              = getColor(R.color.md_surface);
+        cSurfaceContainer     = getColor(R.color.md_surface_container);
+        cSurfaceHigh          = getColor(R.color.md_surface_container_high);
+        cSurfaceInput         = getColor(R.color.md_surface_input);
+        cOutline              = getColor(R.color.md_outline);
+        cPrimary              = getColor(R.color.md_primary);
+        cOnPrimary            = getColor(R.color.md_on_primary);
+        cPrimaryContainer     = getColor(R.color.md_primary_container);
+        cOnPrimaryContainer   = getColor(R.color.md_on_primary_container);
+        cSecondaryContainer   = getColor(R.color.md_secondary_container);
+        cOnSecondaryContainer = getColor(R.color.md_on_secondary_container);
+        cTertiaryContainer    = getColor(R.color.md_tertiary_container);
+        cOnTertiaryContainer  = getColor(R.color.md_on_tertiary_container);
+        cOnSurface            = getColor(R.color.md_on_surface);
+        cOnSurfaceVariant     = getColor(R.color.md_on_surface_variant);
+        cErrorContainer       = getColor(R.color.md_error_container);
+        cOnErrorContainer     = getColor(R.color.md_on_error_container);
+        cRipple               = getColor(R.color.md_ripple);
     }
 
     @Override
@@ -120,11 +164,11 @@ public class MainActivity extends Activity {
                 selectTab(0);
                 setInputTextSafely(shared);
                 if (mAutoSend && HidKeyboard.isHidReady()) {
-                    mHidStatusLine.setText("Recibido desde app externa -> enviando por USB HID...");
+                    mHidStatusLine.setText(getString(R.string.status_shared_sending));
                     mMain.removeCallbacks(mAutoSendRunnable);
                     mMain.postDelayed(mAutoSendRunnable, 250);
                 } else {
-                    mHidStatusLine.setText("Texto recibido (" + shared.length() + " chars). Tocá 'Enviar por USB HID'.");
+                    mHidStatusLine.setText(getString(R.string.status_shared_waiting, shared.length()));
                 }
             }
         }
@@ -139,7 +183,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        // Wipe any un-sent secret from UI memory when leaving the app
         mMain.removeCallbacks(mAutoSendRunnable);
         wipeInputBuffer();
     }
@@ -155,54 +198,62 @@ public class MainActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG_DARK);
+        root.setBackgroundColor(cSurface);
 
-        // Header bar
+        // Top App Bar (Material You large-title feel)
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(14), dp(14), dp(10));
+        header.setPadding(dp(20), dp(18), dp(18), dp(12));
 
         TextView title = new TextView(this);
-        title.setText("Borag Keychain");
-        title.setTextColor(TXT_MAIN);
-        title.setTextSize(20f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setText(R.string.app_name);
+        title.setTextColor(cOnSurface);
+        title.setTextSize(23f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         mHidBadge = new TextView(this);
         mHidBadge.setTextSize(12f);
-        mHidBadge.setPadding(dp(10), dp(5), dp(10), dp(5));
+        mHidBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        mHidBadge.setPadding(dp(12), dp(6), dp(12), dp(6));
         mHidBadge.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { selectTab(1); refreshSystemStatus(); }
         });
         header.addView(mHidBadge);
         root.addView(header);
 
-        // 2-Tab Selector
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setPadding(dp(14), dp(0), dp(14), dp(10));
+        // Material 3 Segmented Capsule Tab Track
+        LinearLayout tabTrack = new LinearLayout(this);
+        tabTrack.setOrientation(LinearLayout.HORIZONTAL);
+        tabTrack.setBackground(roundRect(cSurfaceContainer, dp(24), 0, 0));
+        tabTrack.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        trackLp.leftMargin = dp(16);
+        trackLp.rightMargin = dp(16);
+        trackLp.bottomMargin = dp(12);
 
-        mTabHidBtn = makeButton("Teclado HID", GREEN_PRI, 0xFFFFFFFF, 14f);
-        mTabCtrlBtn = makeButton("USB & Off-Grid", BTN_DARK, TXT_SUB, 14f);
+        mTabHidBtn = makePillButton(getString(R.string.tab_hid), cPrimaryContainer, cOnPrimaryContainer, 14f, 20);
+        mTabCtrlBtn = makePillButton(getString(R.string.tab_control), 0x00000000, cOnSurfaceVariant, 14f, 20);
         mTabHidBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { selectTab(0); }
         });
         mTabCtrlBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { selectTab(1); refreshSystemStatus(); }
         });
-        LinearLayout.LayoutParams tlp1 = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        tlp1.rightMargin = dp(8);
-        tabs.addView(mTabHidBtn, tlp1);
-        tabs.addView(mTabCtrlBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        root.addView(tabs);
+        LinearLayout.LayoutParams tlp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        tlp1.rightMargin = dp(4);
+        tabTrack.addView(mTabHidBtn, tlp1);
+        tabTrack.addView(mTabCtrlBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        root.addView(tabTrack, trackLp);
 
-        // Scrollable content container
+        // Scrollable body
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(14), dp(4), dp(14), dp(24));
+        content.setPadding(dp(16), dp(2), dp(16), dp(28));
 
         mTabHidView = buildHidTab();
         mTabCtrlView = buildControlTab();
@@ -221,30 +272,25 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
 
-        // Input card
+        // 1. Protected Input Card
         LinearLayout card = makeCard();
-
-        TextView hint = new TextView(this);
-        hint.setText("Entrada protegida (Magikeyboard / Binary Eye / Manual)");
-        hint.setTextColor(TXT_SUB);
-        hint.setTextSize(12f);
-        card.addView(hint);
+        card.addView(makeSectionLabel(getString(R.string.section_input)));
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams irLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        irLp.topMargin = dp(8);
+        irLp.topMargin = dp(10);
 
         mInput = new EditText(this);
-        mInput.setHint("Tocá aquí e inyectá con Magikeyboard...");
-        mInput.setHintTextColor(0xFF6B736E);
-        mInput.setTextColor(TXT_MAIN);
+        mInput.setHint(R.string.input_hint);
+        mInput.setHintTextColor(cOnSurfaceVariant);
+        mInput.setTextColor(cOnSurface);
         mInput.setTextSize(16f);
         mInput.setSingleLine(true);
-        mInput.setBackground(roundRect(0xFF101311, dp(10)));
-        mInput.setPadding(dp(12), dp(12), dp(12), dp(12));
+        mInput.setBackground(roundRect(cSurfaceInput, dp(16), dp(1), cOutline));
+        mInput.setPadding(dp(14), dp(13), dp(14), dp(13));
         mInput.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         mInput.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_ACTION_SEND);
         applyInputMask();
@@ -259,7 +305,6 @@ public class MainActivity extends Activity {
                 if (mSuppressWatcher || s == null) return;
                 int curLen = s.length();
                 if (mAutoSend && curLen > prevLen && (curLen - prevLen) >= 2) {
-                    // Multi-char burst commit (Magikeyboard / paste / share): debounce 350ms then auto-type & wipe
                     mMain.removeCallbacks(mAutoSendRunnable);
                     mMain.postDelayed(mAutoSendRunnable, 350);
                 }
@@ -280,26 +325,26 @@ public class MainActivity extends Activity {
         inLp.rightMargin = dp(8);
         inputRow.addView(mInput, inLp);
 
-        mEyeBtn = makeButton("Ver", BTN_DARK, TXT_MAIN, 12f);
+        mEyeBtn = makePillButton(getString(R.string.btn_show), cSurfaceHigh, cOnSurface, 12f, 16);
         mEyeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 mShowSecret = !mShowSecret;
                 applyInputMask();
-                mEyeBtn.setText(mShowSecret ? "Ocultar" : "Ver");
+                mEyeBtn.setText(mShowSecret ? R.string.btn_hide : R.string.btn_show);
             }
         });
-        inputRow.addView(mEyeBtn, new LinearLayout.LayoutParams(dp(72), dp(44)));
+        inputRow.addView(mEyeBtn, new LinearLayout.LayoutParams(dp(76), dp(48)));
         card.addView(inputRow, irLp);
 
-        // Toggle row: Auto-enviar & +Enter
+        // Toggle Chips: Auto-send & +Enter
         LinearLayout togRow = new LinearLayout(this);
         togRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trLp.topMargin = dp(10);
+        trLp.topMargin = dp(12);
 
-        mAutoSendBtn = makeButton("", BTN_DARK, TXT_MAIN, 12f);
-        mEnterToggleBtn = makeButton("", BTN_DARK, TXT_MAIN, 12f);
+        mAutoSendBtn = makePillButton("", cSurfaceHigh, cOnSurface, 13f, 20);
+        mEnterToggleBtn = makePillButton("", cSurfaceHigh, cOnSurface, 13f, 20);
         mAutoSendBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 mAutoSend = !mAutoSend;
@@ -314,82 +359,75 @@ public class MainActivity extends Activity {
                 refreshToggles();
             }
         });
-        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, dp(40), 1f);
         t1.rightMargin = dp(8);
         togRow.addView(mAutoSendBtn, t1);
-        togRow.addView(mEnterToggleBtn, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        togRow.addView(mEnterToggleBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
         card.addView(togRow, trLp);
         refreshToggles();
 
-        // Main Send button
-        Button sendBtn = makeButton("Enviar por USB HID y borrar", GREEN_PRI, 0xFFFFFFFF, 15f);
+        // Filled Material 3 Primary CTA
+        Button sendBtn = makePillButton(getString(R.string.btn_send_hid), cPrimary, cOnPrimary, 15f, 26);
+        sendBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         sendBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { sendCurrentInput(); }
         });
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        sLp.topMargin = dp(10);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        sLp.topMargin = dp(12);
         card.addView(sendBtn, sLp);
 
         mHidStatusLine = new TextView(this);
-        mHidStatusLine.setText("Listo. Auto-enviar detecta inyecciones de Magikeyboard y borra memoria al terminar.");
-        mHidStatusLine.setTextColor(TXT_SUB);
-        mHidStatusLine.setTextSize(12f);
+        mHidStatusLine.setText(R.string.status_ready);
+        mHidStatusLine.setTextColor(cOnSurfaceVariant);
+        mHidStatusLine.setTextSize(12.5f);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = dp(8);
+        stLp.topMargin = dp(10);
         card.addView(mHidStatusLine, stLp);
 
         col.addView(card);
 
-        // Quick Special Keys Card
+        // 2. Quick Special Keys Card
         LinearLayout keysCard = makeCard();
-        TextView kTitle = new TextView(this);
-        kTitle.setText("Teclas rápidas USB HID");
-        kTitle.setTextColor(TXT_SUB);
-        kTitle.setTextSize(12f);
-        keysCard.addView(kTitle);
+        keysCard.addView(makeSectionLabel(getString(R.string.section_quick_keys)));
 
         LinearLayout kRow = new LinearLayout(this);
         kRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams krLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        krLp.topMargin = dp(8);
+        krLp.topMargin = dp(10);
 
-        addQuickKey(kRow, "Tab ⇥", HidKeyboard.MOD_NONE, HidKeyboard.KEY_TAB, true);
-        addQuickKey(kRow, "Enter ↵", HidKeyboard.MOD_NONE, HidKeyboard.KEY_ENTER, true);
-        addQuickKey(kRow, "Esc", HidKeyboard.MOD_NONE, HidKeyboard.KEY_ESC, true);
-        addQuickKey(kRow, "⌫", HidKeyboard.MOD_NONE, HidKeyboard.KEY_BACKSPACE, true);
+        addQuickKey(kRow, getString(R.string.key_tab), HidKeyboard.MOD_NONE, HidKeyboard.KEY_TAB, true);
+        addQuickKey(kRow, getString(R.string.key_enter), HidKeyboard.MOD_NONE, HidKeyboard.KEY_ENTER, true);
+        addQuickKey(kRow, getString(R.string.key_esc), HidKeyboard.MOD_NONE, HidKeyboard.KEY_ESC, true);
+        addQuickKey(kRow, getString(R.string.key_backspace), HidKeyboard.MOD_NONE, HidKeyboard.KEY_BACKSPACE, true);
 
-        Button clrBtn = makeButton("Limpiar", RED_DANGER, 0xFFFFFFFF, 12f);
+        Button clrBtn = makePillButton(getString(R.string.key_clear), cErrorContainer, cOnErrorContainer, 12.5f, 18);
         clrBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 mMain.removeCallbacks(mAutoSendRunnable);
                 wipeInputBuffer();
-                mHidStatusLine.setText("Campo borrado de memoria.");
+                mHidStatusLine.setText(R.string.status_cleared);
             }
         });
         kRow.addView(clrBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
         keysCard.addView(kRow, krLp);
         col.addView(keysCard);
 
-        // Layout & Speed Card
+        // 3. Layout & Typing Speed Card
         LinearLayout cfgCard = makeCard();
-        TextView lTitle = new TextView(this);
-        lTitle.setText("Distribución del teclado destino (PC)");
-        lTitle.setTextColor(TXT_SUB);
-        lTitle.setTextSize(12f);
-        cfgCard.addView(lTitle);
+        cfgCard.addView(makeSectionLabel(getString(R.string.section_layout)));
 
         LinearLayout lRow = new LinearLayout(this);
         lRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams lrLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrLp.topMargin = dp(8);
+        lrLp.topMargin = dp(10);
 
-        mLatamBtn = makeButton("ES-LATAM", BTN_DARK, TXT_MAIN, 13f);
-        mEsBtn    = makeButton("ES-ES", BTN_DARK, TXT_MAIN, 13f);
-        mUsBtn    = makeButton("US", BTN_DARK, TXT_MAIN, 13f);
+        mLatamBtn = makePillButton("ES-LATAM", cSurfaceHigh, cOnSurface, 13f, 20);
+        mEsBtn    = makePillButton("ES-ES", cSurfaceHigh, cOnSurface, 13f, 20);
+        mUsBtn    = makePillButton("US", cSurfaceHigh, cOnSurface, 13f, 20);
         mLatamBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setLayout(HidKeyboard.LAYOUT_LATAM); }
         });
@@ -399,32 +437,35 @@ public class MainActivity extends Activity {
         mUsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setLayout(HidKeyboard.LAYOUT_US); }
         });
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(42), 1f);
         blp.rightMargin = dp(6);
         lRow.addView(mLatamBtn, blp);
-        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(0, dp(42), 1f);
         blp2.rightMargin = dp(6);
         lRow.addView(mEsBtn, blp2);
-        lRow.addView(mUsBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        lRow.addView(mUsBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
         cfgCard.addView(lRow, lrLp);
         refreshLayoutButtons();
 
         mDelayLabel = new TextView(this);
-        mDelayLabel.setText("Velocidad de escritura: " + mDelayMs + " ms / tecla");
-        mDelayLabel.setTextColor(TXT_SUB);
-        mDelayLabel.setTextSize(12f);
+        mDelayLabel.setText(getString(R.string.delay_label, mDelayMs));
+        mDelayLabel.setTextColor(cOnSurfaceVariant);
+        mDelayLabel.setTextSize(12.5f);
         LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlLp.topMargin = dp(14);
+        dlLp.topMargin = dp(16);
         cfgCard.addView(mDelayLabel, dlLp);
 
         SeekBar sb = new SeekBar(this);
         sb.setMax(115); // 5..120 ms
         sb.setProgress(Math.max(0, Math.min(115, mDelayMs - 5)));
+        sb.setThumbTintList(ColorStateList.valueOf(cPrimary));
+        sb.setProgressTintList(ColorStateList.valueOf(cPrimary));
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(cOutline));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 mDelayMs = progress + 5;
-                mDelayLabel.setText("Velocidad de escritura: " + mDelayMs + " ms / tecla");
+                mDelayLabel.setText(getString(R.string.delay_label, mDelayMs));
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
@@ -441,14 +482,9 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
 
-        // USB HID Control Card
+        // 1. USB HID Gadget Card
         LinearLayout usbCard = makeCard();
-        TextView uTitle = new TextView(this);
-        uTitle.setText("Gadget USB HID (/product/bin/borag-hid)");
-        uTitle.setTextColor(TXT_MAIN);
-        uTitle.setTextSize(14f);
-        uTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        usbCard.addView(uTitle);
+        usbCard.addView(makeSectionLabel(getString(R.string.section_usb_gadget)));
 
         LinearLayout uRow1 = new LinearLayout(this);
         uRow1.setOrientation(LinearLayout.HORIZONTAL);
@@ -456,18 +492,19 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         r1Lp.topMargin = dp(10);
 
-        Button hidOnlyBtn = makeButton("HID Solo (Teclado)", GREEN_PRI, 0xFFFFFFFF, 13f);
+        Button hidOnlyBtn = makePillButton(getString(R.string.btn_hid_only), cPrimary, cOnPrimary, 13.5f, 22);
+        hidOnlyBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         hidOnlyBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid hid-only"); }
         });
-        Button adbHidBtn = makeButton("ADB + HID", GREEN_DIM, 0xFFFFFFFF, 13f);
+        Button adbHidBtn = makePillButton(getString(R.string.btn_adb_hid), cPrimaryContainer, cOnPrimaryContainer, 13.5f, 22);
         adbHidBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid adb+hid"); }
         });
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(46), 1f);
         half.rightMargin = dp(8);
         uRow1.addView(hidOnlyBtn, half);
-        uRow1.addView(adbHidBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        uRow1.addView(adbHidBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
         usbCard.addView(uRow1, r1Lp);
 
         LinearLayout uRow2 = new LinearLayout(this);
@@ -476,36 +513,31 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         r2Lp.topMargin = dp(8);
 
-        Button resetBtn = makeButton("USB Normal (ADB)", BTN_DARK, TXT_MAIN, 12f);
+        Button resetBtn = makePillButton(getString(R.string.btn_usb_reset), cSurfaceHigh, cOnSurface, 12f, 20);
         resetBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid reset"); }
         });
-        Button ufpBtn = makeButton("USB-C UFP", BTN_DARK, TXT_MAIN, 12f);
+        Button ufpBtn = makePillButton(getString(R.string.btn_usb_ufp), cSurfaceHigh, cOnSurface, 12f, 20);
         ufpBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid ufp"); }
         });
-        Button testBtn = makeButton("Probar ('ok')", BTN_DARK, TXT_MAIN, 12f);
+        Button testBtn = makePillButton(getString(R.string.btn_usb_test), cSurfaceHigh, cOnSurface, 12f, 20);
         testBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid test"); }
         });
-        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, dp(42), 1f);
         t1.rightMargin = dp(6);
-        LinearLayout.LayoutParams t2 = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams t2 = new LinearLayout.LayoutParams(0, dp(42), 1f);
         t2.rightMargin = dp(6);
         uRow2.addView(resetBtn, t1);
         uRow2.addView(ufpBtn, t2);
-        uRow2.addView(testBtn, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        uRow2.addView(testBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
         usbCard.addView(uRow2, r2Lp);
         col.addView(usbCard);
 
-        // Off-Grid Radios Control Card
+        // 2. Off-Grid Radios Card
         LinearLayout radCard = makeCard();
-        TextView rTitle = new TextView(this);
-        rTitle.setText("Radios Off-Grid (/product/bin/borag-radios)");
-        rTitle.setTextColor(TXT_MAIN);
-        rTitle.setTextSize(14f);
-        rTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        radCard.addView(rTitle);
+        radCard.addView(makeSectionLabel(getString(R.string.section_radios)));
 
         LinearLayout rRow = new LinearLayout(this);
         rRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -513,15 +545,15 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rrLp.topMargin = dp(10);
 
-        Button offBtn = makeButton("Off-Grid", GREEN_PRI, 0xFFFFFFFF, 12f);
+        Button offBtn = makePillButton(getString(R.string.btn_offgrid), cPrimaryContainer, cOnPrimaryContainer, 12.5f, 20);
         offBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-radios off"); }
         });
-        Button onBtn = makeButton("Radios ON", AMBER_WARN, 0xFFFFFFFF, 12f);
+        Button onBtn = makePillButton(getString(R.string.btn_radios_on), cTertiaryContainer, cOnTertiaryContainer, 12.5f, 20);
         onBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-radios on"); }
         });
-        Button wifiBtn = makeButton("Wi-Fi ON", AMBER_WARN, 0xFFFFFFFF, 12f);
+        Button wifiBtn = makePillButton(getString(R.string.btn_wifi_on), cTertiaryContainer, cOnTertiaryContainer, 12.5f, 20);
         wifiBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-radios on --wifi"); }
         });
@@ -535,32 +567,31 @@ public class MainActivity extends Activity {
         radCard.addView(rRow, rrLp);
         col.addView(radCard);
 
-        // Live Status Console Card
+        // 3. Live Status Console Card
         LinearLayout conCard = makeCard();
         LinearLayout cHead = new LinearLayout(this);
         cHead.setOrientation(LinearLayout.HORIZONTAL);
         cHead.setGravity(Gravity.CENTER_VERTICAL);
-        TextView cTitle = new TextView(this);
-        cTitle.setText("Estado en vivo");
-        cTitle.setTextColor(TXT_SUB);
-        cTitle.setTextSize(12f);
-        cHead.addView(cTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cHead.addView(makeSectionLabel(getString(R.string.section_console)),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button refBtn = makeButton("Actualizar", BTN_DARK, TXT_MAIN, 12f);
+        Button refBtn = makePillButton(getString(R.string.btn_refresh), cSecondaryContainer, cOnSecondaryContainer, 12f, 18);
         refBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { refreshSystemStatus(); }
         });
-        cHead.addView(refBtn, new LinearLayout.LayoutParams(dp(96), dp(34)));
+        cHead.addView(refBtn, new LinearLayout.LayoutParams(dp(96), dp(36)));
         conCard.addView(cHead);
 
         mConsoleText = new TextView(this);
         mConsoleText.setTypeface(Typeface.MONOSPACE);
-        mConsoleText.setTextColor(0xFFC8E6C9);
+        mConsoleText.setTextColor(cOnSurface);
         mConsoleText.setTextSize(11f);
-        mConsoleText.setText("(tocá Actualizar)");
+        mConsoleText.setText(R.string.console_idle);
+        mConsoleText.setBackground(roundRect(cSurfaceInput, dp(14), 0, 0));
+        mConsoleText.setPadding(dp(12), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams ctLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ctLp.topMargin = dp(8);
+        ctLp.topMargin = dp(10);
         conCard.addView(mConsoleText, ctLp);
         col.addView(conCard);
 
@@ -568,7 +599,7 @@ public class MainActivity extends Activity {
     }
 
     private void addQuickKey(LinearLayout row, final String label, final byte mod, final byte code, boolean rightGap) {
-        Button b = makeButton(label, BTN_DARK, TXT_MAIN, 12f);
+        Button b = makePillButton(label, cSurfaceHigh, cOnSurface, 12.5f, 18);
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 mExec.execute(new Runnable() {
@@ -577,14 +608,14 @@ public class MainActivity extends Activity {
                             HidKeyboard.sendSpecialKey(mod, code, mDelayMs);
                             mMain.post(new Runnable() {
                                 @Override public void run() {
-                                    mHidStatusLine.setText("Tecla enviada: " + label);
+                                    mHidStatusLine.setText(getString(R.string.status_key_sent, label));
                                     refreshHidBadge();
                                 }
                             });
                         } catch (final Exception e) {
                             mMain.post(new Runnable() {
                                 @Override public void run() {
-                                    mHidStatusLine.setText("Error: " + e.getMessage());
+                                    mHidStatusLine.setText(getString(R.string.status_error, formatHidError(e)));
                                     refreshHidBadge();
                                 }
                             });
@@ -602,21 +633,20 @@ public class MainActivity extends Activity {
         if (mSending) return;
         Editable ed = mInput.getText();
         if (ed == null || ed.length() == 0) {
-            Toast.makeText(this, "Nada para enviar", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.status_nothing_to_send, Toast.LENGTH_SHORT).show();
             return;
         }
         final int len = ed.length();
         final char[] chars = new char[len];
         ed.getChars(0, len, chars, 0);
 
-        // Immediately clear EditText buffer in UI memory before background typing
         wipeInputBuffer();
 
         mSending = true;
         final int layout = mLayout;
         final int delay = mDelayMs;
         final boolean enter = mAppendEnter;
-        mHidStatusLine.setText("Enviando " + len + " caracteres por USB HID...");
+        mHidStatusLine.setText(getString(R.string.status_sending, len));
 
         mExec.execute(new Runnable() {
             @Override
@@ -626,7 +656,7 @@ public class MainActivity extends Activity {
                     mMain.post(new Runnable() {
                         @Override public void run() {
                             mSending = false;
-                            mHidStatusLine.setText("OK: " + sent + " caracteres enviados y borrados de memoria.");
+                            mHidStatusLine.setText(getString(R.string.status_sent_wiped, sent));
                             refreshHidBadge();
                         }
                     });
@@ -635,13 +665,23 @@ public class MainActivity extends Activity {
                     mMain.post(new Runnable() {
                         @Override public void run() {
                             mSending = false;
-                            mHidStatusLine.setText("Error HID: " + e.getMessage());
+                            mHidStatusLine.setText(getString(R.string.status_error, formatHidError(e)));
                             refreshHidBadge();
                         }
                     });
                 }
             }
         });
+    }
+
+    private String formatHidError(Throwable e) {
+        if (e instanceof HidKeyboard.NoDeviceException) {
+            return getString(R.string.err_no_hid_device);
+        }
+        if (e instanceof HidKeyboard.WriteFailedException) {
+            return getString(R.string.err_hid_write_failed, ((HidKeyboard.WriteFailedException) e).exitCode);
+        }
+        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
     }
 
     private void setInputTextSafely(String s) {
@@ -655,9 +695,7 @@ public class MainActivity extends Activity {
         if (mInput == null) return;
         mSuppressWatcher = true;
         Editable ed = mInput.getText();
-        if (ed != null && ed.length() > 0) {
-            ed.clear();
-        }
+        if (ed != null && ed.length() > 0) ed.clear();
         mInput.setText("");
         mSuppressWatcher = false;
     }
@@ -679,45 +717,49 @@ public class MainActivity extends Activity {
     }
 
     private void refreshLayoutButtons() {
-        styleToggle(mLatamBtn, mLayout == HidKeyboard.LAYOUT_LATAM, GREEN_PRI);
-        styleToggle(mEsBtn, mLayout == HidKeyboard.LAYOUT_ES, GREEN_PRI);
-        styleToggle(mUsBtn, mLayout == HidKeyboard.LAYOUT_US, GREEN_PRI);
+        styleTonalToggle(mLatamBtn, mLayout == HidKeyboard.LAYOUT_LATAM, 20);
+        styleTonalToggle(mEsBtn, mLayout == HidKeyboard.LAYOUT_ES, 20);
+        styleTonalToggle(mUsBtn, mLayout == HidKeyboard.LAYOUT_US, 20);
     }
 
     private void refreshToggles() {
-        mAutoSendBtn.setText(mAutoSend ? "Auto-enviar: ON" : "Auto-enviar: OFF");
-        styleToggle(mAutoSendBtn, mAutoSend, GREEN_DIM);
-        mEnterToggleBtn.setText(mAppendEnter ? "+ Enter: ON" : "+ Enter: OFF");
-        styleToggle(mEnterToggleBtn, mAppendEnter, GREEN_DIM);
+        mAutoSendBtn.setText(mAutoSend ? R.string.toggle_autosend_on : R.string.toggle_autosend_off);
+        styleTonalToggle(mAutoSendBtn, mAutoSend, 20);
+        mEnterToggleBtn.setText(mAppendEnter ? R.string.toggle_enter_on : R.string.toggle_enter_off);
+        styleTonalToggle(mEnterToggleBtn, mAppendEnter, 20);
     }
 
-    private void styleToggle(Button b, boolean active, int activeColor) {
-        b.setBackground(roundRect(active ? activeColor : BTN_DARK, dp(10)));
-        b.setTextColor(active ? 0xFFFFFFFF : TXT_SUB);
+    private void styleTonalToggle(Button b, boolean active, int radiusDp) {
+        int bg = active ? cPrimaryContainer : cSurfaceHigh;
+        int fg = active ? cOnPrimaryContainer : cOnSurfaceVariant;
+        b.setBackground(ripplePill(bg, dp(radiusDp)));
+        b.setTextColor(fg);
     }
 
     private void selectTab(int idx) {
         mTabHidView.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         mTabCtrlView.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-        styleToggle(mTabHidBtn, idx == 0, GREEN_PRI);
-        styleToggle(mTabCtrlBtn, idx == 1, GREEN_PRI);
+        mTabHidBtn.setBackground(ripplePill(idx == 0 ? cPrimaryContainer : 0x00000000, dp(20)));
+        mTabHidBtn.setTextColor(idx == 0 ? cOnPrimaryContainer : cOnSurfaceVariant);
+        mTabCtrlBtn.setBackground(ripplePill(idx == 1 ? cPrimaryContainer : 0x00000000, dp(20)));
+        mTabCtrlBtn.setTextColor(idx == 1 ? cOnPrimaryContainer : cOnSurfaceVariant);
     }
 
     private void refreshHidBadge() {
         File dev = HidKeyboard.findHidDevice();
         if (dev != null) {
-            mHidBadge.setText("HID LISTO (" + dev.getName() + ")");
-            mHidBadge.setTextColor(0xFFFFFFFF);
-            mHidBadge.setBackground(roundRect(GREEN_PRI, dp(14)));
+            mHidBadge.setText("● " + getString(R.string.badge_hid_ready, dev.getName()));
+            mHidBadge.setTextColor(cOnPrimaryContainer);
+            mHidBadge.setBackground(roundRect(cPrimaryContainer, dp(16), 0, 0));
         } else {
-            mHidBadge.setText("HID INACTIVO");
-            mHidBadge.setTextColor(TXT_SUB);
-            mHidBadge.setBackground(roundRect(BTN_DARK, dp(14)));
+            mHidBadge.setText("○ " + getString(R.string.badge_hid_off));
+            mHidBadge.setTextColor(cOnSurfaceVariant);
+            mHidBadge.setBackground(roundRect(cSurfaceContainer, dp(16), dp(1), cOutline));
         }
     }
 
     private void runControlCmd(final String cmd) {
-        mConsoleText.setText("Ejecutando: " + cmd + " ...");
+        mConsoleText.setText(getString(R.string.console_running, cmd));
         mExec.execute(new Runnable() {
             @Override public void run() {
                 final RootShell.Result r = RootShell.run(cmd);
@@ -733,7 +775,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSystemStatus() {
-        mConsoleText.setText("Consultando estado...");
+        mConsoleText.setText(R.string.console_loading);
         mExec.execute(new Runnable() {
             @Override public void run() {
                 final RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-radios status");
@@ -747,11 +789,21 @@ public class MainActivity extends Activity {
         });
     }
 
+    private TextView makeSectionLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(cPrimary);
+        tv.setTextSize(11.5f);
+        tv.setLetterSpacing(0.08f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return tv;
+    }
+
     private LinearLayout makeCard() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(roundRect(CARD_DARK, dp(14)));
-        c.setPadding(dp(14), dp(14), dp(14), dp(14));
+        c.setBackground(roundRect(cSurfaceContainer, dp(24), 0, 0));
+        c.setPadding(dp(18), dp(16), dp(18), dp(18));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(12);
@@ -759,21 +811,29 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private Button makeButton(String text, int bg, int fg, float sp) {
+    private Button makePillButton(String text, int bg, int fg, float sp, int radiusDp) {
         Button b = new Button(this);
         b.setText(text);
         b.setTextColor(fg);
         b.setTextSize(sp);
         b.setAllCaps(false);
-        b.setBackground(roundRect(bg, dp(10)));
-        b.setPadding(dp(8), dp(4), dp(8), dp(4));
+        b.setStateListAnimator(null);
+        b.setBackground(ripplePill(bg, dp(radiusDp)));
+        b.setPadding(dp(10), dp(4), dp(10), dp(4));
         return b;
     }
 
-    private GradientDrawable roundRect(int color, int radiusPx) {
+    private RippleDrawable ripplePill(int bgColor, int radiusPx) {
+        GradientDrawable content = roundRect(bgColor, radiusPx, 0, 0);
+        GradientDrawable mask = roundRect(0xFFFFFFFF, radiusPx, 0, 0);
+        return new RippleDrawable(ColorStateList.valueOf(cRipple), content, mask);
+    }
+
+    private GradientDrawable roundRect(int color, int radiusPx, int strokePx, int strokeColor) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(radiusPx);
+        if (strokePx > 0) d.setStroke(strokePx, strokeColor);
         return d;
     }
 

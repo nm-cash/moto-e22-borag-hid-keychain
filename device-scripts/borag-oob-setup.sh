@@ -31,6 +31,9 @@ settings put secure location_mode 0 2>/dev/null || true
 /product/bin/borag-radios off >> /dev/kmsg 2>&1 || /product/bin/borag-radios off >/dev/null 2>&1 || true
 log_msg "Off-Grid mode enforced (sys.borag.radios=$(getprop sys.borag.radios))"
 
+# 1b. Ensure native AOSP Files (DocumentsUIGoogle) launcher icon is exposed in App Drawer
+pm enable com.google.android.documentsui/com.android.documentsui.LauncherActivity >/dev/null 2>&1 || true
+
 # 2. One-time seed of Magisk Manager into /data/app after a clean Factory Reset
 MAGISK_APK="/product/share/borag-oob/Magisk.apk"
 if [ -f "$MAGISK_APK" ]; then

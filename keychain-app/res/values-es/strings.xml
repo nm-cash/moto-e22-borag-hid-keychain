@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Borag Keychain</string>
+    <string name="badge_hid_ready">HID listo (%1$s)</string>
+    <string name="badge_hid_off">HID inactivo</string>
+
+    <string name="tab_hid">Teclado HID</string>
+    <string name="tab_control">USB y Off-Grid</string>
+
+    <string name="section_input">ENTRADA PROTEGIDA</string>
+    <string name="input_hint">Tocá e inyectá con Magikeyboard o escribí…</string>
+    <string name="btn_show">Ver</string>
+    <string name="btn_hide">Ocultar</string>
+    <string name="toggle_autosend_on">Auto-enviar: ON</string>
+    <string name="toggle_autosend_off">Auto-enviar: OFF</string>
+    <string name="toggle_enter_on">+ Enter: ON</string>
+    <string name="toggle_enter_off">+ Enter: OFF</string>
+    <string name="btn_send_hid">Enviar por USB HID y borrar</string>
+
+    <string name="status_ready">Listo. Auto-enviar detecta Magikeyboard y borra la memoria al instante.</string>
+    <string name="status_shared_sending">Recibido desde app externa — enviando por USB HID…</string>
+    <string name="status_shared_waiting">Texto recibido (%1$d caracteres). Tocá Enviar por USB HID.</string>
+    <string name="status_nothing_to_send">Nada para enviar</string>
+    <string name="status_sending">Enviando %1$d caracteres por USB HID…</string>
+    <string name="status_sent_wiped">Listo: %1$d caracteres tipeados y borrados de memoria.</string>
+    <string name="status_cleared">Campo borrado de memoria.</string>
+    <string name="status_key_sent">Tecla enviada: %1$s</string>
+    <string name="status_error">Error HID: %1$s</string>
+    <string name="err_no_hid_device">No se encontró /dev/hidg*. Activá HID Solo o ADB + HID en la pestaña USB.</string>
+    <string name="err_hid_write_failed">Escritura HID falló (código %1$d; verificá el permiso root en Magisk).</string>
+
+    <string name="section_quick_keys">TECLAS RÁPIDAS</string>
+    <string name="key_tab">Tab</string>
+    <string name="key_enter">Enter</string>
+    <string name="key_esc">Esc</string>
+    <string name="key_backspace">⌫</string>
+    <string name="key_clear">Limpiar</string>
+
+    <string name="section_layout">DISTRIBUCIÓN DEL TECLADO (PC)</string>
+    <string name="delay_label">Velocidad: %1$d ms / tecla</string>
+
+    <string name="section_usb_gadget">GADGET USB HID</string>
+    <string name="btn_hid_only">HID Solo (Teclado)</string>
+    <string name="btn_adb_hid">ADB + HID</string>
+    <string name="btn_usb_reset">USB Normal (ADB)</string>
+    <string name="btn_usb_ufp">USB-C UFP</string>
+    <string name="btn_usb_test">Probar ("ok")</string>
+
+    <string name="section_radios">RADIOS OFF-GRID</string>
+    <string name="btn_offgrid">Off-Grid</string>
+    <string name="btn_radios_on">Radios ON</string>
+    <string name="btn_wifi_on">Wi-Fi ON</string>
+
+    <string name="section_console">ESTADO EN VIVO</string>
+    <string name="btn_refresh">Actualizar</string>
+    <string name="console_idle">Tocá Actualizar para ver USB y radios.</string>
+    <string name="console_running">Ejecutando: %1$s…</string>
+    <string name="console_loading">Consultando estado…</string>
+</resources>

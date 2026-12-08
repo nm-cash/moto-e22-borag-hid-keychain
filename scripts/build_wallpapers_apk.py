@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """
 Builds BoragWallpapers.apk (com.borag.wallpapers) — a lightweight, zero-INTERNET,
-Material Dark Android 12 native wallpaper gallery bundling all artworks from a folder
-(e.g. '/home/student/Downloads/GW 12 Art').
+Android 12 Material You (Dynamic Color, Day/Night) native wallpaper gallery bundling
+all artworks from a folder (e.g. '/home/student/Downloads/GW 12 Art').
 
 Integrates directly into Android's native Wallpaper Picker (android.intent.action.SET_WALLPAPER)
-with a smooth 3-column thumbnail grid, full-screen preview, and Home / Lock / Both dialog.
+with a 3-column thumbnail grid, full-screen preview, Home / Lock / Both dialog,
+boot-time random rotation toggle, proper adaptive icon, and bilingual EN/ES strings.
 """
 
 import argparse
 import os
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 from PIL import Image, ImageOps
 
@@ -25,19 +27,21 @@ APKTOOLS = Path("/home/student/Downloads/moto-e20-hid-kernel/super-work/apktools
 MANIFEST_XML = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.borag.wallpapers"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="2.0">
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <application
-        android:label="GW 12 Art Wallpapers"
-        android:theme="@android:style/Theme.DeviceDefault.Settings"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight"
         android:allowBackup="false">
 
         <activity
             android:name=".WallpaperGalleryActivity"
-            android:label="GW 12 Art"
+            android:label="@string/gallery_label"
             android:exported="true"
             android:screenOrientation="portrait">
             <intent-filter>
@@ -58,6 +62,119 @@ MANIFEST_XML = """<?xml version="1.0" encoding="utf-8"?>
 </manifest>
 """
 
+ADAPTIVE_ICON_XML = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+</adaptive-icon>
+"""
+
+IC_LAUNCHER_BG_XML = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@android:color/system_neutral1_900"
+        android:pathData="M0,0h108v108h-108z" />
+</vector>
+"""
+
+IC_LAUNCHER_FG_XML = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@android:color/system_accent1_800"
+        android:pathData="M54,26a28,28 0 1,0 0,56a28,28 0 1,0 0,-56z" />
+    <path
+        android:fillColor="@android:color/system_accent1_100"
+        android:pathData="M37,65 L49,49 L57,59 L63,52 L71,65 Z" />
+    <path
+        android:fillColor="@android:color/system_accent1_100"
+        android:pathData="M62,40a4,4 0 1,0 0,8a4,4 0 1,0 0,-8z" />
+</vector>
+"""
+
+COLORS_LIGHT_XML = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="md_background">@android:color/system_neutral1_10</color>
+    <color name="md_surface_container">@android:color/system_neutral1_50</color>
+    <color name="md_surface_container_high">@android:color/system_neutral1_100</color>
+    <color name="md_on_surface">@android:color/system_neutral1_900</color>
+    <color name="md_on_surface_variant">@android:color/system_neutral2_700</color>
+    <color name="md_primary">@android:color/system_accent1_600</color>
+    <color name="md_on_primary">@android:color/system_neutral1_0</color>
+    <color name="md_primary_container">@android:color/system_accent1_100</color>
+    <color name="md_on_primary_container">@android:color/system_accent1_900</color>
+    <color name="md_secondary_container">@android:color/system_accent2_100</color>
+    <color name="md_on_secondary_container">@android:color/system_accent2_900</color>
+    <color name="md_ripple">#22000000</color>
+</resources>
+"""
+
+COLORS_DARK_XML = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="md_background">@android:color/system_neutral1_900</color>
+    <color name="md_surface_container">@android:color/system_neutral1_800</color>
+    <color name="md_surface_container_high">@android:color/system_neutral2_800</color>
+    <color name="md_on_surface">@android:color/system_neutral1_50</color>
+    <color name="md_on_surface_variant">@android:color/system_neutral2_200</color>
+    <color name="md_primary">@android:color/system_accent1_200</color>
+    <color name="md_on_primary">@android:color/system_accent1_900</color>
+    <color name="md_primary_container">@android:color/system_accent1_700</color>
+    <color name="md_on_primary_container">@android:color/system_accent1_100</color>
+    <color name="md_secondary_container">@android:color/system_accent2_700</color>
+    <color name="md_on_secondary_container">@android:color/system_accent2_100</color>
+    <color name="md_ripple">#33FFFFFF</color>
+</resources>
+"""
+
+STRINGS_EN_XML = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GW 12 Art Wallpapers</string>
+    <string name="gallery_label">GW 12 Art</string>
+    <string name="header_title">GW 12 Art (%1$d)</string>
+    <string name="rotate_on">Rotate: ON</string>
+    <string name="rotate_off">Rotate: OFF</string>
+    <string name="toast_rotate_on">Random boot wallpaper rotation: ON</string>
+    <string name="toast_rotate_off">Random boot wallpaper rotation: OFF</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_apply">Set wallpaper</string>
+    <string name="dialog_title">Set wallpaper</string>
+    <string name="choice_home">Home screen</string>
+    <string name="choice_lock">Lock screen</string>
+    <string name="choice_both">Home and lock screens</string>
+    <string name="toast_applying">Applying wallpaper…</string>
+    <string name="toast_applied">Wallpaper applied</string>
+    <string name="toast_failed">Failed to apply wallpaper</string>
+</resources>
+"""
+
+STRINGS_ES_XML = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fondos GW 12 Art</string>
+    <string name="gallery_label">GW 12 Art</string>
+    <string name="header_title">GW 12 Art (%1$d)</string>
+    <string name="rotate_on">Rotar: ON</string>
+    <string name="rotate_off">Rotar: OFF</string>
+    <string name="toast_rotate_on">Rotación aleatoria al reiniciar: ON</string>
+    <string name="toast_rotate_off">Rotación aleatoria al reiniciar: OFF</string>
+    <string name="btn_cancel">Cancelar</string>
+    <string name="btn_apply">Aplicar fondo</string>
+    <string name="dialog_title">Establecer fondo de pantalla</string>
+    <string name="choice_home">Pantalla de inicio</string>
+    <string name="choice_lock">Pantalla de bloqueo</string>
+    <string name="choice_both">Inicio y bloqueo</string>
+    <string name="toast_applying">Aplicando fondo…</string>
+    <string name="toast_applied">Fondo aplicado</string>
+    <string name="toast_failed">Error al aplicar fondo</string>
+</resources>
+"""
+
 JAVA_SOURCE = r"""package com.borag.wallpapers;
 
 import android.app.Activity;
@@ -65,11 +182,14 @@ import android.app.AlertDialog;
 import android.app.WallpaperManager;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
-import android.content.res.AssetManager;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -78,7 +198,9 @@ import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.Window;
+import android.view.WindowInsetsController;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -107,15 +229,33 @@ public class WallpaperGalleryActivity extends Activity {
     private FrameLayout mPreviewOverlay;
     private int mTileHeightPx;
 
+    private int cBg, cSurface, cSurfaceHigh, cOnSurface, cOnSurfaceVariant;
+    private int cPrimary, cOnPrimary, cPrimaryContainer, cOnPrimaryContainer;
+    private int cSecondaryContainer, cOnSecondaryContainer, cRipple;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        getWindow().setStatusBarColor(0xFF121212);
-        getWindow().setNavigationBarColor(0xFF121212);
+
+        cBg = getColor(R.color.md_background);
+        cSurface = getColor(R.color.md_surface_container);
+        cSurfaceHigh = getColor(R.color.md_surface_container_high);
+        cOnSurface = getColor(R.color.md_on_surface);
+        cOnSurfaceVariant = getColor(R.color.md_on_surface_variant);
+        cPrimary = getColor(R.color.md_primary);
+        cOnPrimary = getColor(R.color.md_on_primary);
+        cPrimaryContainer = getColor(R.color.md_primary_container);
+        cOnPrimaryContainer = getColor(R.color.md_on_primary_container);
+        cSecondaryContainer = getColor(R.color.md_secondary_container);
+        cOnSecondaryContainer = getColor(R.color.md_on_secondary_container);
+        cRipple = getColor(R.color.md_ripple);
+
+        getWindow().setStatusBarColor(cBg);
+        getWindow().setNavigationBarColor(cBg);
 
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        int tileW = (dm.widthPixels - dp(24)) / 3;
+        int tileW = (dm.widthPixels - dp(32)) / 3;
         mTileHeightPx = (int) (tileW * 1.65f);
 
         int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024L);
@@ -129,39 +269,39 @@ public class WallpaperGalleryActivity extends Activity {
         loadAssetList();
 
         mRoot = new FrameLayout(this);
-        mRoot.setBackgroundColor(0xFF121212);
+        mRoot.setBackgroundColor(cBg);
 
         LinearLayout mainCol = new LinearLayout(this);
         mainCol.setOrientation(LinearLayout.VERTICAL);
 
-        // Header with title + boot-rotation toggle
+        // Material You Header with title + boot-rotation tonal pill toggle
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(14), dp(14), dp(10));
+        header.setPadding(dp(18), dp(16), dp(16), dp(12));
 
         TextView title = new TextView(this);
-        title.setText("GW 12 Art (" + mFiles.size() + ")");
-        title.setTextColor(0xFFE6E1E5);
-        title.setTextSize(19f);
+        title.setText(getString(R.string.header_title, mFiles.size()));
+        title.setTextColor(cOnSurface);
+        title.setTextSize(21f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         header.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final SharedPreferences prefs = getSharedPreferences("borag_wp", MODE_PRIVATE);
         final Button rotBtn = new Button(this);
         rotBtn.setAllCaps(false);
-        rotBtn.setTextSize(12f);
-        rotBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        rotBtn.setStateListAnimator(null);
+        rotBtn.setTextSize(12.5f);
+        rotBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        rotBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
         final Runnable refreshRotBtn = new Runnable() {
             @Override
             public void run() {
                 boolean on = prefs.getBoolean("rotate_on_boot", true);
-                rotBtn.setText(on ? "Rotar: ON" : "Rotar: OFF");
-                rotBtn.setTextColor(on ? 0xFFFFFFFF : 0xFFB0B0B0);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setColor(on ? 0xFF2E7D32 : 0xFF2B2B2B);
-                bg.setCornerRadius(dp(16));
-                rotBtn.setBackground(bg);
+                rotBtn.setText(on ? R.string.rotate_on : R.string.rotate_off);
+                rotBtn.setTextColor(on ? cOnPrimaryContainer : cOnSurfaceVariant);
+                rotBtn.setBackground(pillBg(on ? cPrimaryContainer : cSurfaceHigh, dp(18)));
             }
         };
         refreshRotBtn.run();
@@ -172,22 +312,22 @@ public class WallpaperGalleryActivity extends Activity {
                 prefs.edit().putBoolean("rotate_on_boot", next).apply();
                 refreshRotBtn.run();
                 Toast.makeText(WallpaperGalleryActivity.this,
-                        next ? "Rotación aleatoria al reiniciar: ON" : "Rotación aleatoria al reiniciar: OFF",
+                        next ? R.string.toast_rotate_on : R.string.toast_rotate_off,
                         Toast.LENGTH_SHORT).show();
             }
         });
         header.addView(rotBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
         mainCol.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 3-column grid
+        // 3-column grid with rounded Material You thumbnails
         GridView grid = new GridView(this);
         grid.setNumColumns(3);
-        grid.setHorizontalSpacing(dp(6));
-        grid.setVerticalSpacing(dp(6));
-        grid.setPadding(dp(6), dp(4), dp(6), dp(16));
+        grid.setHorizontalSpacing(dp(8));
+        grid.setVerticalSpacing(dp(8));
+        grid.setPadding(dp(12), dp(4), dp(12), dp(20));
         grid.setClipToPadding(false);
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setAdapter(new ThumbAdapter());
@@ -204,6 +344,15 @@ public class WallpaperGalleryActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(mRoot);
+
+        boolean isNight = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        WindowInsetsController wic = getWindow().getDecorView().getWindowInsetsController();
+        if (wic != null) {
+            int lightFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            wic.setSystemBarsAppearance(isNight ? 0 : lightFlags, lightFlags);
+        }
     }
 
     private void loadAssetList() {
@@ -212,7 +361,6 @@ public class WallpaperGalleryActivity extends Activity {
             if (list != null) {
                 List<String> sorted = new ArrayList<>(Arrays.asList(list));
                 Collections.sort(sorted);
-                // Put AOSP12-WP first if present
                 for (int i = 0; i < sorted.size(); i++) {
                     if (sorted.get(i).startsWith("000_aosp12")) {
                         String first = sorted.remove(i);
@@ -230,6 +378,16 @@ public class WallpaperGalleryActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    private RippleDrawable pillBg(int color, int radiusPx) {
+        GradientDrawable content = new GradientDrawable();
+        content.setColor(color);
+        content.setCornerRadius(radiusPx);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(radiusPx);
+        return new RippleDrawable(ColorStateList.valueOf(cRipple), content, mask);
+    }
+
     private class ThumbAdapter extends BaseAdapter {
         @Override public int getCount() { return mFiles.size(); }
         @Override public Object getItem(int pos) { return mFiles.get(pos); }
@@ -245,7 +403,15 @@ public class WallpaperGalleryActivity extends Activity {
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setLayoutParams(new GridView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, mTileHeightPx));
-                iv.setBackgroundColor(0xFF1F1F1F);
+                iv.setBackgroundColor(cSurface);
+                final int r = dp(16);
+                iv.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+                    }
+                });
+                iv.setClipToOutline(true);
             }
             final String fname = mFiles.get(pos);
             iv.setTag(fname);
@@ -298,7 +464,6 @@ public class WallpaperGalleryActivity extends Activity {
         overlay.addView(fullIv, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Load crisp full-resolution wallpaper asynchronously
         mExec.execute(new Runnable() {
             @Override
             public void run() {
@@ -316,32 +481,36 @@ public class WallpaperGalleryActivity extends Activity {
             }
         });
 
-        // Bottom action bar
+        // Floating Material You bottom pill bar
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        bar.setPadding(dp(16), dp(14), dp(16), dp(24));
-        bar.setBackgroundColor(0xAA121212);
+        bar.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor((cSurface & 0x00FFFFFF) | 0xDD000000);
+        barBg.setCornerRadius(dp(28));
+        bar.setBackground(barBg);
 
-        Button cancelBtn = makePillButton("Cancelar", 0xFF2B2B2B, 0xFFE6E1E5);
+        Button cancelBtn = makePillButton(getString(R.string.btn_cancel), cSecondaryContainer, cOnSecondaryContainer);
         cancelBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { closePreview(); }
         });
 
-        Button applyBtn = makePillButton("Aplicar fondo", 0xFF2E7D32, 0xFFFFFFFF);
+        Button applyBtn = makePillButton(getString(R.string.btn_apply), cPrimary, cOnPrimary);
         applyBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showTargetDialog(fname); }
         });
 
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, dp(48), 1f);
         lp1.rightMargin = dp(10);
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, dp(48), 1f);
         bar.addView(cancelBtn, lp1);
         bar.addView(applyBtn, lp2);
 
         FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         barLp.gravity = Gravity.BOTTOM;
+        barLp.setMargins(dp(16), 0, dp(16), dp(24));
         overlay.addView(bar, barLp);
 
         mPreviewOverlay = overlay;
@@ -354,22 +523,21 @@ public class WallpaperGalleryActivity extends Activity {
         b.setText(text);
         b.setTextColor(fgColor);
         b.setAllCaps(false);
-        b.setTextSize(15f);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(bgColor);
-        bg.setCornerRadius(dp(23));
-        b.setBackground(bg);
+        b.setStateListAnimator(null);
+        b.setTextSize(14.5f);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setBackground(pillBg(bgColor, dp(24)));
         return b;
     }
 
     private void showTargetDialog(final String fname) {
         String[] choices = new String[] {
-                "Pantalla de inicio",
-                "Pantalla de bloqueo",
-                "Inicio y bloqueo"
+                getString(R.string.choice_home),
+                getString(R.string.choice_lock),
+                getString(R.string.choice_both)
         };
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Establecer fondo de pantalla")
+                .setTitle(R.string.dialog_title)
                 .setItems(choices, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
@@ -383,7 +551,7 @@ public class WallpaperGalleryActivity extends Activity {
     }
 
     private void applyWallpaper(final String fname, final int flags) {
-        Toast.makeText(this, "Aplicando fondo...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.toast_applying, Toast.LENGTH_SHORT).show();
         mExec.execute(new Runnable() {
             @Override
             public void run() {
@@ -400,7 +568,7 @@ public class WallpaperGalleryActivity extends Activity {
                     @Override
                     public void run() {
                         Toast.makeText(WallpaperGalleryActivity.this,
-                                success ? "Fondo aplicado" : "Error al aplicar fondo",
+                                success ? R.string.toast_applied : R.string.toast_failed,
                                 Toast.LENGTH_SHORT).show();
                         if (success) {
                             closePreview();
@@ -528,14 +696,12 @@ def prepare_assets(src_dir: Path, assets_dir: Path):
 
         with Image.open(src) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
-            # Full wallpaper: fit within 1080x1920 preserving aspect ratio (crisp on 720x1600 + parallax)
             full = im.copy()
             full.thumbnail((1080, 1920), Image.Resampling.LANCZOS)
             full_path = wp_dir / out_name
             full.save(full_path, "JPEG", quality=90, optimize=True)
             total_full += full_path.stat().st_size
 
-            # Grid thumbnail: 240x396 center crop
             thumb = ImageOps.fit(im, (240, 396), method=Image.Resampling.LANCZOS)
             thumb_path = th_dir / out_name
             thumb.save(thumb_path, "JPEG", quality=80, optimize=True)
@@ -548,11 +714,28 @@ def prepare_assets(src_dir: Path, assets_dir: Path):
     return len(imgs)
 
 
+def write_resources(res_dir: Path):
+    files = {
+        "mipmap-anydpi-v26/ic_launcher.xml": ADAPTIVE_ICON_XML,
+        "mipmap-anydpi-v26/ic_launcher_round.xml": ADAPTIVE_ICON_XML,
+        "drawable/ic_launcher_bg.xml": IC_LAUNCHER_BG_XML,
+        "drawable/ic_launcher_fg.xml": IC_LAUNCHER_FG_XML,
+        "values/colors.xml": COLORS_LIGHT_XML,
+        "values-night/colors.xml": COLORS_DARK_XML,
+        "values/strings.xml": STRINGS_EN_XML,
+        "values-es/strings.xml": STRINGS_ES_XML,
+    }
+    for rel, content in files.items():
+        p = res_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src-dir", default="/home/student/Downloads/GW 12 Art")
-    ap.add_argument("--work-dir", required=True)
-    ap.add_argument("--out-apk", required=True)
+    ap.add_argument("--work-dir", default="/home/student/Downloads/motorola-borag-unlocking/work/wallpapers-build")
+    ap.add_argument("--out-apk", default="/home/student/Downloads/motorola-borag-unlocking/work/BoragWallpapers.apk")
     args = ap.parse_args()
 
     work = Path(args.work_dir)
@@ -570,21 +753,44 @@ def main():
     manifest = work / "AndroidManifest.xml"
     manifest.write_text(MANIFEST_XML, encoding="utf-8")
 
+    res_dir = work / "res"
+    write_resources(res_dir)
+
     assets_dir = work / "assets"
     prepare_assets(Path(args.src_dir), assets_dir)
 
-    # 1. Compile Java -> .class
+    # 1. Compile resources & link manifest + assets + generate R.java via aapt2
+    res_zip = work / "res.zip"
+    run([BUILD_TOOLS / "aapt2", "compile", "--dir", res_dir, "-o", res_zip])
+
+    gen_dir = work / "gen"
+    gen_dir.mkdir()
+    base_apk = work / "base.apk"
+    run([
+        BUILD_TOOLS / "aapt2", "link",
+        "-o", base_apk,
+        "-I", ANDROID_JAR,
+        "--manifest", manifest,
+        "-A", assets_dir,
+        "--java", gen_dir,
+        "--min-sdk-version", "31",
+        "--target-sdk-version", "31",
+        res_zip,
+    ])
+
+    # 2. Compile Java + R.java -> .class
     classes_dir = work / "classes"
     classes_dir.mkdir()
+    java_files = [src_java, rcv_java] + sorted(gen_dir.rglob("*.java"))
     run([
         JDK_BIN / "javac",
         "-source", "11", "-target", "11",
         "-classpath", ANDROID_JAR,
         "-d", classes_dir,
-        src_java, rcv_java,
+        *java_files,
     ])
 
-    # 2. Dex .class -> classes.dex via d8
+    # 3. Dex .class -> classes.dex via d8
     dex_dir = work / "dex"
     dex_dir.mkdir()
     class_files = sorted(classes_dir.rglob("*.class"))
@@ -599,26 +805,12 @@ def main():
         *class_files,
     ], env=env)
 
-    # 3. Package manifest + assets via aapt2
-    base_apk = work / "base.apk"
-    run([
-        BUILD_TOOLS / "aapt2", "link",
-        "-o", base_apk,
-        "-I", ANDROID_JAR,
-        "--manifest", manifest,
-        "-A", assets_dir,
-        "--min-sdk-version", "31",
-        "--target-sdk-version", "31",
-    ])
-
-    # 4. Inject classes.dex into APK (uncompressed or deflated; zipalign after)
-    import zipfile
+    # 4. Inject classes.dex + zipalign + apksigner
     merged_apk = work / "merged.apk"
     shutil.copy2(base_apk, merged_apk)
     with zipfile.ZipFile(merged_apk, "a", compression=zipfile.ZIP_STORED) as zf:
         zf.write(dex_dir / "classes.dex", "classes.dex")
 
-    # 5. zipalign + apksigner
     aligned_apk = work / "aligned.apk"
     run([BUILD_TOOLS / "zipalign", "-f", "-p", "4", merged_apk, aligned_apk])
 
@@ -633,7 +825,10 @@ def main():
         aligned_apk,
     ])
     run([JDK_BIN / "java", "-jar", APKTOOLS / "usr/share/java/apksigner-35.0.2.jar", "verify", out_apk])
-    print(f"[+] Built & verified {out_apk} ({out_apk.stat().st_size/(1024*1024):.2f} MiB)")
+
+    perms = run([BUILD_TOOLS / "aapt2", "dump", "permissions", out_apk])
+    assert "INTERNET" not in perms, f"Unexpected INTERNET permission in BoragWallpapers.apk!\n{perms}"
+    print(f"[+] Built & verified {out_apk} ({out_apk.stat().st_size/(1024*1024):.2f} MiB) — ZERO INTERNET confirmed.")
 
 
 if __name__ == "__main__":

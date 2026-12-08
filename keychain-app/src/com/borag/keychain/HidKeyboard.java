@@ -52,10 +52,22 @@ public final class HidKeyboard {
      * Opens a root-privileged stdin pipe to /dev/hidg* (executes in u:r:magisk:s0 under SELinux Enforcing).
      * Keystrokes stream as raw 8-byte binary frames over stdin — never exposed in argv, ps, or Magisk logs.
      */
+    public static final class NoDeviceException extends IOException {
+        public NoDeviceException() { super("/dev/hidg* not found"); }
+    }
+
+    public static final class WriteFailedException extends IOException {
+        public final int exitCode;
+        public WriteFailedException(int exitCode) {
+            super("HID write failed (exit " + exitCode + ")");
+            this.exitCode = exitCode;
+        }
+    }
+
     private static Process openHidPipe() throws IOException {
         File dev = findHidDevice();
         if (dev == null) {
-            throw new IOException("No se encontró /dev/hidg*. Activá 'HID Solo' o 'ADB + HID' en la pestaña USB.");
+            throw new NoDeviceException();
         }
         ProcessBuilder pb = new ProcessBuilder(RootShell.findSu(), "-c", "cat > " + dev.getAbsolutePath());
         pb.redirectErrorStream(true);
@@ -72,7 +84,7 @@ public final class HidKeyboard {
             try {
                 int rc = p.waitFor();
                 if (rc != 0) {
-                    throw new IOException("Escritura HID falló (exit " + rc + "; verificá permiso root en Magisk).");
+                    throw new WriteFailedException(rc);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

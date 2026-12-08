@@ -47,7 +47,7 @@ public final class RootShell {
             int rc = p.waitFor();
             return new Result(rc, sb.toString());
         } catch (Exception e) {
-            return new Result(-1, "Error ejecutando su: " + e.getMessage());
+            return new Result(-1, "su error: " + e.getMessage());
         }
     }
 }
