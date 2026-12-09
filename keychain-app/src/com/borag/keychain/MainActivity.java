@@ -488,6 +488,7 @@ public class MainActivity extends Activity {
 
         LinearLayout uRow1 = new LinearLayout(this);
         uRow1.setOrientation(LinearLayout.HORIZONTAL);
+        uRow1.setBaselineAligned(false);
         LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         r1Lp.topMargin = dp(10);
@@ -509,29 +510,23 @@ public class MainActivity extends Activity {
 
         LinearLayout uRow2 = new LinearLayout(this);
         uRow2.setOrientation(LinearLayout.HORIZONTAL);
+        uRow2.setBaselineAligned(false);
         LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         r2Lp.topMargin = dp(8);
 
-        Button resetBtn = makePillButton(getString(R.string.btn_usb_reset), cSurfaceHigh, cOnSurface, 12f, 20);
+        Button resetBtn = makePillButton(getString(R.string.btn_usb_reset), cSurfaceHigh, cOnSurface, 12.5f, 22);
         resetBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid reset"); }
         });
-        Button ufpBtn = makePillButton(getString(R.string.btn_usb_ufp), cSurfaceHigh, cOnSurface, 12f, 20);
+        Button ufpBtn = makePillButton(getString(R.string.btn_usb_ufp), cSurfaceHigh, cOnSurface, 12.5f, 22);
         ufpBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid ufp"); }
         });
-        Button testBtn = makePillButton(getString(R.string.btn_usb_test), cSurfaceHigh, cOnSurface, 12f, 20);
-        testBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid test"); }
-        });
-        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        t1.rightMargin = dp(6);
-        LinearLayout.LayoutParams t2 = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        t2.rightMargin = dp(6);
-        uRow2.addView(resetBtn, t1);
-        uRow2.addView(ufpBtn, t2);
-        uRow2.addView(testBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        half2.rightMargin = dp(8);
+        uRow2.addView(resetBtn, half2);
+        uRow2.addView(ufpBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
         usbCard.addView(uRow2, r2Lp);
         col.addView(usbCard);
 
@@ -541,6 +536,7 @@ public class MainActivity extends Activity {
 
         LinearLayout rRow = new LinearLayout(this);
         rRow.setOrientation(LinearLayout.HORIZONTAL);
+        rRow.setBaselineAligned(false);
         LinearLayout.LayoutParams rrLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rrLp.topMargin = dp(10);
@@ -817,6 +813,9 @@ public class MainActivity extends Activity {
         b.setTextColor(fg);
         b.setTextSize(sp);
         b.setAllCaps(false);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
         b.setStateListAnimator(null);
         b.setBackground(ripplePill(bg, dp(radiusDp)));
         b.setPadding(dp(10), dp(4), dp(10), dp(4));

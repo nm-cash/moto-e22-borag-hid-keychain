@@ -44,7 +44,6 @@
     <string name="btn_adb_hid">ADB + HID</string>
     <string name="btn_usb_reset">USB Normal (ADB)</string>
     <string name="btn_usb_ufp">USB-C UFP</string>
-    <string name="btn_usb_test">Probar ("ok")</string>
 
     <string name="section_radios">RADIOS OFF-GRID</string>
     <string name="btn_offgrid">Off-Grid</string>
