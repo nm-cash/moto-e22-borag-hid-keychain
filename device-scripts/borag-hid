@@ -84,7 +84,9 @@ safe_link() {
             esac
             rm -f "$dst" 2>/dev/null || true
         fi
-        if ln -sfn "$src" "$dst" 2>/dev/null; then
+        # NEVER use toybox `ln -f` on configfs: toybox -f creates a temp symlink + rename(),
+        # and Linux configfs rejects rename() with -EPERM (Operation not permitted)!
+        if ln -sn "$src" "$dst" 2>/dev/null; then
             return 0
         fi
         echo "" > "$G/UDC" 2>/dev/null || true
@@ -92,7 +94,8 @@ safe_link() {
         sleep 0.1
         i=$((i + 1))
     done
-    ln -sfn "$src" "$dst"
+    rm -f "$dst" 2>/dev/null || true
+    ln -sn "$src" "$dst"
 }
 
 show_status() {
