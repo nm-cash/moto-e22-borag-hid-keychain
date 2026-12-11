@@ -64,8 +64,11 @@ detect_live_mode() {
 clear_config_links() {
     echo "" > "$G/UDC" 2>/dev/null || true
     for f in "$CFG"/f* "$CFG"/hid.*; do
-        [ -L "$f" ] && rm -f "$f"
+        if [ -L "$f" ]; then
+            rm -f "$f"
+        fi
     done
+    return 0
 }
 
 safe_link() {
@@ -76,7 +79,6 @@ safe_link() {
 show_status() {
     echo "=== borag-hid status ==="
     echo "Mode             : $(detect_live_mode)"
-    echo "Sticky target    : $(getprop sys.borag.hid 2>/dev/null || echo stock)"
     echo "ADB debugging    : $(settings get global adb_enabled 2>/dev/null || echo unknown)"
     echo "UDC active       : $(cat "$G/UDC" 2>/dev/null || echo none)"
     echo "VID:PID          : $(cat "$G/idVendor" 2>/dev/null):$(cat "$G/idProduct" 2>/dev/null)"
@@ -163,17 +165,7 @@ case "$MODE" in
         echo "[+] Restored stock ADB USB profile (0x0e8d:0x201c, adb_enabled=1)."
         exit 0
         ;;
-    hid-only-reapply)
-        # Invoked by init guard when sys.usb.state changes while sys.borag.hid=hid-only
-        [ "$(getprop sys.borag.hid 2>/dev/null)" = "hid-only" ] || exit 0
-        if [ "$(detect_live_mode)" = "hid-only" ] && [ -e /dev/hidg0 ]; then
-            exit 0
-        fi
-        MODE="hid-only"
-        SKIP_ADB_TOGGLE=1
-        ;;
     adb+hid|hid-only)
-        SKIP_ADB_TOGGLE=0
         ;;
     *)
         echo "Usage: borag-hid {adb+hid|hid-only|reset|ufp|status|test}"
@@ -199,8 +191,7 @@ if [ "$MODE" = "adb+hid" ]; then
         i=$((i + 1))
     done
     sleep 0.2
-elif [ "$SKIP_ADB_TOGGLE" -eq 0 ]; then
-    # Disarm init guard temporarily while turning off ADB so UsbDeviceManager settles cleanly to none
+else
     setprop sys.borag.hid switching 2>/dev/null || true
     settings put global adb_enabled 0 2>/dev/null || true
     stop adbd 2>/dev/null || true
