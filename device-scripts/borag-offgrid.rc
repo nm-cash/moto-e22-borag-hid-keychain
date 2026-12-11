@@ -32,3 +32,10 @@ on property:sys.boot_completed=1
 # 4. Pre-rotate wallpaper on clean shutdown/reboot (0 ms boot cost; Monet palette ready from boot ms 0)
 on property:sys.shutdown.requested=*
     exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh --shutdown
+
+# 5. Keep HID-Only sticky across USB unplug/replug if Android resets ConfigFS to none/adb
+on property:sys.usb.state=none && property:sys.borag.hid=hid-only
+    exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-hid hid-only-reapply
+
+on property:sys.usb.state=adb && property:sys.borag.hid=hid-only
+    exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-hid hid-only-reapply

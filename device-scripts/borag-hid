@@ -76,6 +76,8 @@ safe_link() {
 show_status() {
     echo "=== borag-hid status ==="
     echo "Mode             : $(detect_live_mode)"
+    echo "Sticky target    : $(getprop sys.borag.hid 2>/dev/null || echo stock)"
+    echo "ADB debugging    : $(settings get global adb_enabled 2>/dev/null || echo unknown)"
     echo "UDC active       : $(cat "$G/UDC" 2>/dev/null || echo none)"
     echo "VID:PID          : $(cat "$G/idVendor" 2>/dev/null):$(cat "$G/idProduct" 2>/dev/null)"
     echo "adbd             : $(getprop init.svc.adbd 2>/dev/null)"
@@ -136,6 +138,8 @@ case "$MODE" in
         exit 0
         ;;
     reset)
+        setprop sys.borag.hid stock 2>/dev/null || true
+        settings put global adb_enabled 1 2>/dev/null || true
         start adbd 2>/dev/null || true
         i=0
         while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 25 ]; do
@@ -156,11 +160,20 @@ case "$MODE" in
         echo "adb" > "$CFG/strings/0x409/configuration" 2>/dev/null || true
         safe_link "$G/functions/ffs.adb" "$CFG/f1"
         echo "$UDC" > "$G/UDC"
-        setprop sys.borag.hid stock 2>/dev/null || true
-        echo "[+] Restored stock ADB USB profile (0x0e8d:0x201c)."
+        echo "[+] Restored stock ADB USB profile (0x0e8d:0x201c, adb_enabled=1)."
         exit 0
         ;;
+    hid-only-reapply)
+        # Invoked by init guard when sys.usb.state changes while sys.borag.hid=hid-only
+        [ "$(getprop sys.borag.hid 2>/dev/null)" = "hid-only" ] || exit 0
+        if [ "$(detect_live_mode)" = "hid-only" ] && [ -e /dev/hidg0 ]; then
+            exit 0
+        fi
+        MODE="hid-only"
+        SKIP_ADB_TOGGLE=1
+        ;;
     adb+hid|hid-only)
+        SKIP_ADB_TOGGLE=0
         ;;
     *)
         echo "Usage: borag-hid {adb+hid|hid-only|reset|ufp|status|test}"
@@ -175,8 +188,10 @@ rebind_udc() {
 }
 trap rebind_udc EXIT
 
-# 1. Start adbd first for adb+hid (so init doesn't race and recreate f1 after we unlink)
+# 1. Align Android adb_enabled & adbd BEFORE clearing ConfigFS so init USB rules settle first
 if [ "$MODE" = "adb+hid" ]; then
+    setprop sys.borag.hid adb+hid 2>/dev/null || true
+    settings put global adb_enabled 1 2>/dev/null || true
     start adbd 2>/dev/null || true
     i=0
     while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 25 ]; do
@@ -184,6 +199,17 @@ if [ "$MODE" = "adb+hid" ]; then
         i=$((i + 1))
     done
     sleep 0.2
+elif [ "$SKIP_ADB_TOGGLE" -eq 0 ]; then
+    # Disarm init guard temporarily while turning off ADB so UsbDeviceManager settles cleanly to none
+    setprop sys.borag.hid switching 2>/dev/null || true
+    settings put global adb_enabled 0 2>/dev/null || true
+    stop adbd 2>/dev/null || true
+    i=0
+    while [ "$(getprop sys.usb.state 2>/dev/null)" != "none" ] && [ "$i" -lt 15 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    sleep 0.1
 fi
 
 # 2. Detach UDC and unlink all existing functions cleanly
