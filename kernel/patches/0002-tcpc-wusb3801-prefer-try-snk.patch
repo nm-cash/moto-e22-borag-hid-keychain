@@ -1,0 +1,13 @@
+--- a/drivers/misc/mediatek/typec/tcpc/tcpc_wusb3801.c
++++ b/drivers/misc/mediatek/typec/tcpc/tcpc_wusb3801.c
+@@ -861,8 +861,8 @@ static int wusb3801_parse_dt(struct wusb3801_chip *chip, struct device *dev)
+ 		else
+ 			desc->role_def = val;
+ 	} else {
+-		dev_info(dev, "use default Role DRP\n");
+-		desc->role_def = TYPEC_ROLE_DRP;
++		dev_info(dev, "use default Role TRY_SNK (borag airgap HID)\n");
++		desc->role_def = TYPEC_ROLE_TRY_SNK;
+ 	}
+ 
+ 	if (of_property_read_u32(np, "mt-tcpc,notifier_supply_num", &val) >= 0) {

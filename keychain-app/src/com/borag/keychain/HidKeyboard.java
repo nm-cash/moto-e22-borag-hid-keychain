@@ -1,6 +1,7 @@
 package com.borag.keychain;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
@@ -64,32 +65,62 @@ public final class HidKeyboard {
         }
     }
 
-    private static Process openHidPipe() throws IOException {
+    private static final class HidSink implements AutoCloseable {
+        final OutputStream os;
+        final Process proc; // null when using direct no-root FileOutputStream
+
+        HidSink(OutputStream os, Process proc) {
+            this.os = os;
+            this.proc = proc;
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                if (os != null) {
+                    os.flush();
+                    os.close();
+                }
+            } finally {
+                if (proc != null) {
+                    try {
+                        int rc = proc.waitFor();
+                        if (rc != 0) {
+                            throw new WriteFailedException(rc);
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        proc.destroy();
+                    }
+                }
+            }
+        }
+
+        void abort() {
+            try { if (os != null) os.close(); } catch (Exception ignored) {}
+            if (proc != null) proc.destroy();
+        }
+    }
+
+    /**
+     * Opens /dev/hidg* directly via FileOutputStream when permitted by SELinux (no-root Air-Gap build),
+     * or falls back to a root stdin pipe (su -c "cat > /dev/hidg*") on rooted builds.
+     */
+    private static HidSink openHidSink() throws IOException {
         File dev = findHidDevice();
         if (dev == null) {
             throw new NoDeviceException();
         }
-        ProcessBuilder pb = new ProcessBuilder(RootShell.findSu(), "-c", "cat > " + dev.getAbsolutePath());
-        pb.redirectErrorStream(true);
-        return pb.start();
-    }
-
-    private static void closeHidPipe(Process p, OutputStream os) throws IOException {
         try {
-            if (os != null) {
-                os.flush();
-                os.close();
+            return new HidSink(new FileOutputStream(dev), null);
+        } catch (IOException | SecurityException directErr) {
+            if (!RootShell.hasSu()) {
+                throw directErr;
             }
-        } finally {
-            try {
-                int rc = p.waitFor();
-                if (rc != 0) {
-                    throw new WriteFailedException(rc);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                p.destroy();
-            }
+            ProcessBuilder pb = new ProcessBuilder(RootShell.findSu(), "-c", "cat > " + dev.getAbsolutePath());
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            return new HidSink(p.getOutputStream(), p);
         }
     }
 
@@ -134,12 +165,13 @@ public final class HidKeyboard {
     }
 
     public static void sendSpecialKey(byte mod, byte code, long delayMs) throws IOException {
-        Process p = openHidPipe();
-        OutputStream os = p.getOutputStream();
+        HidSink sink = openHidSink();
         try {
-            sendKey(os, mod, code, delayMs);
+            sendKey(sink.os, mod, code, delayMs);
+            sink.close();
+            sink = null;
         } finally {
-            closeHidPipe(p, os);
+            if (sink != null) sink.abort();
         }
     }
 
@@ -149,40 +181,34 @@ public final class HidKeyboard {
      */
     public static int typeCharsAndWipe(char[] buf, int layout, long delayMs, boolean appendEnter) throws IOException {
         int typed = 0;
-        Process p = null;
-        OutputStream os = null;
+        HidSink sink = null;
         try {
-            p = openHidPipe();
-            os = p.getOutputStream();
+            sink = openHidSink();
             KeyStroke ks = new KeyStroke();
             for (int i = 0; i < buf.length; i++) {
                 int cp = buf[i];
                 if (lookupKey(layout, cp, ks)) {
                     if (cp == '\n' && i > 0) sleepMs(200);
                     if (ks.deadCode != 0) {
-                        sendKey(os, ks.deadMod, ks.deadCode, delayMs);
+                        sendKey(sink.os, ks.deadMod, ks.deadCode, delayMs);
                     }
-                    sendKey(os, ks.mod, ks.code, delayMs);
+                    sendKey(sink.os, ks.mod, ks.code, delayMs);
                     if (ks.flushDeadWithSpace) {
-                        sendKey(os, MOD_NONE, KEY_SPACE, delayMs);
+                        sendKey(sink.os, MOD_NONE, KEY_SPACE, delayMs);
                     }
                     typed++;
                 }
             }
             if (appendEnter) {
                 if (typed > 0) sleepMs(150);
-                sendKey(os, MOD_NONE, KEY_ENTER, delayMs);
+                sendKey(sink.os, MOD_NONE, KEY_ENTER, delayMs);
             }
-            closeHidPipe(p, os);
-            p = null;
-            os = null;
+            sink.close();
+            sink = null;
             return typed;
         } finally {
             Arrays.fill(buf, '\0');
-            if (p != null) {
-                try { if (os != null) os.close(); } catch (Exception ignored) {}
-                p.destroy();
-            }
+            if (sink != null) sink.abort();
         }
     }
 

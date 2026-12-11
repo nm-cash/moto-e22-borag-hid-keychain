@@ -27,8 +27,8 @@ APKTOOLS = Path("/home/student/Downloads/moto-e20-hid-kernel/super-work/apktools
 MANIFEST_XML = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.borag.wallpapers"
-    android:versionCode="3"
-    android:versionName="2.1">
+    android:versionCode="4"
+    android:versionName="2.2">
 
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
@@ -664,7 +664,7 @@ public class RandomWallpaperReceiver extends BroadcastReceiver {
                 try {
                     String[] list = context.getAssets().list("wallpapers");
                     if (list == null || list.length == 0) return;
-                    String last = prefs.getString("last_wp", "000_aosp12_wp.jpg");
+                    String last = prefs.getString("last_wp", "");
                     List<String> pool = new ArrayList<>();
                     for (String name : list) {
                         if (!name.equals(last) || list.length == 1) {
@@ -712,18 +712,20 @@ def prepare_assets(src_dir: Path, assets_dir: Path):
     th_dir.mkdir(parents=True, exist_ok=True)
 
     imgs = sorted(
-        [p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")]
+        [
+            p for p in src_dir.iterdir()
+            if p.is_file()
+            and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+            and p.stem.lower() != "aosp12-wp"
+        ]
     )
     assert imgs, f"No images found in {src_dir}"
 
     total_full = 0
     total_thumb = 0
     for idx, src in enumerate(imgs, start=1):
-        if src.stem.lower() == "aosp12-wp":
-            out_name = "000_aosp12_wp.jpg"
-        else:
-            clean = "".join(c if c.isalnum() else "_" for c in src.stem.lower()).strip("_")
-            out_name = f"{idx:03d}_{clean}.jpg"
+        clean = "".join(c if c.isalnum() else "_" for c in src.stem.lower()).strip("_")
+        out_name = f"{idx:03d}_{clean}.jpg"
 
         with Image.open(src) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
@@ -764,7 +766,7 @@ def write_resources(res_dir: Path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--src-dir", default="/home/student/Downloads/GW 12 Art")
+    ap.add_argument("--src-dir", default="/home/student/Pictures/GW 12 Art")
     ap.add_argument("--work-dir", default="/home/student/Downloads/motorola-borag-unlocking/work/wallpapers-build")
     ap.add_argument("--out-apk", default="/home/student/Downloads/motorola-borag-unlocking/work/BoragWallpapers.apk")
     args = ap.parse_args()

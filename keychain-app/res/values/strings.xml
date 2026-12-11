@@ -5,7 +5,7 @@
     <string name="badge_hid_off">HID inactive</string>
 
     <string name="tab_hid">HID Keyboard</string>
-    <string name="tab_control">USB &amp; Off-Grid</string>
+    <string name="tab_control">USB &amp; Firewall</string>
 
     <string name="section_input">PROTECTED INPUT</string>
     <string name="input_hint">Tap &amp; inject via Magikeyboard or type…</string>
@@ -45,14 +45,13 @@
     <string name="btn_usb_reset">Normal USB (ADB)</string>
     <string name="btn_usb_ufp">USB-C UFP</string>
 
-    <string name="section_radios">OFF-GRID RADIOS</string>
-    <string name="btn_offgrid">Off-Grid</string>
-    <string name="btn_radios_on">Radios ON</string>
-    <string name="btn_wifi_on">Wi-Fi ON</string>
+    <string name="section_firewall">KERNEL FIREWALL (AIR-GAP)</string>
+    <string name="btn_fw_reset">Block All (Reset)</string>
+    <string name="btn_fw_list">Audit Apps</string>
 
     <string name="section_console">LIVE STATUS</string>
     <string name="btn_refresh">Refresh</string>
-    <string name="console_idle">Tap Refresh to inspect USB &amp; radios.</string>
+    <string name="console_idle">Tap Refresh to inspect USB &amp; firewall.</string>
     <string name="console_running">Running: %1$s…</string>
     <string name="console_loading">Querying status…</string>
 </resources>

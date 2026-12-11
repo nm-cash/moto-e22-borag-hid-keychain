@@ -1,0 +1,159 @@
+#!/system/bin/sh
+# borag-firewall — Permanent kernel Netfilter (iptables + ip6tables xt_owner) outbound firewall
+# Replaces AFWall+ with zero APK, zero background daemon, and full no-root init compatibility.
+#
+# Default policy: BLOCK ALL outbound IPv4 & IPv6 traffic on external interfaces (lo always allowed).
+# User exceptions persist in /data/misc/borag/firewall.allow (one package name per line).
+#
+# Usage:
+#   borag-firewall apply             Apply default-DROP + allowlist rules (runs automatically at boot)
+#   borag-firewall status            Show active BORAG_OUT rules and allowlisted packages
+#   borag-firewall allow <package>   Allow outbound network for <package> and re-apply
+#   borag-firewall deny <package>    Remove <package> from allowlist and re-apply
+#   borag-firewall reset             Clear all user exceptions (strict block-all) and re-apply
+#   borag-firewall list              List installed packages with INTERNET permission and firewall state
+
+set -eu
+
+SYSTEM_ALLOW="/product/etc/borag-firewall.allow"
+USER_DIR="/data/misc/borag"
+USER_ALLOW="${USER_DIR}/firewall.allow"
+CHAIN="BORAG_OUT"
+
+IPT="/system/bin/iptables"
+IP6T="/system/bin/ip6tables"
+
+resolve_uid() {
+    pkg="$1"
+    # Fast path: /data/system/packages.list works even before PackageManagerService finishes heavy queries
+    if [ -r /data/system/packages.list ]; then
+        uid="$(awk -v p="$pkg" '$1 == p { print $2; exit }' /data/system/packages.list 2>/dev/null || true)"
+        if [ -n "$uid" ]; then
+            echo "$uid"
+            return 0
+        fi
+    fi
+    uid="$(dumpsys package "$pkg" 2>/dev/null | grep -m1 'userId=' | sed 's/.*userId=\([0-9]*\).*/\1/' || true)"
+    [ -n "$uid" ] && echo "$uid"
+}
+
+iter_allow_pkgs() {
+    for f in "$SYSTEM_ALLOW" "$USER_ALLOW"; do
+        [ -r "$f" ] || continue
+        while IFS= read -r line; do
+            line="$(echo "$line" | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
+            [ -n "$line" ] && echo "$line"
+        done < "$f"
+    done | sort -u
+}
+
+apply_family() {
+    bin="$1"
+    [ -x "$bin" ] || return 0
+    # Create or flush chain idempotently
+    "$bin" -w -N "$CHAIN" 2>/dev/null || true
+    "$bin" -w -F "$CHAIN"
+
+    # 1. Always permit local loopback (IPC / localhost)
+    "$bin" -w -A "$CHAIN" -o lo -j RETURN
+
+    # 2. Permit explicitly allowlisted package UIDs
+    for pkg in $(iter_allow_pkgs); do
+        uid="$(resolve_uid "$pkg" || true)"
+        if [ -n "$uid" ]; then
+            "$bin" -w -A "$CHAIN" -m owner --uid-owner "$uid" -j RETURN
+        fi
+    done
+
+    # 3. Default-DROP all remaining outbound traffic (blocks MotoLauncher, Calculator, DeskClock, WebView, etc.)
+    "$bin" -w -A "$CHAIN" -j DROP
+
+    # Ensure single jump rule at top of OUTPUT
+    while "$bin" -w -D OUTPUT -j "$CHAIN" 2>/dev/null; do :; done
+    "$bin" -w -I OUTPUT 1 -j "$CHAIN"
+}
+
+do_apply() {
+    apply_family "$IPT"
+    apply_family "$IP6T"
+    setprop sys.borag.firewall active 2>/dev/null || true
+    cnt="$(iter_allow_pkgs | wc -l | tr -d ' ')"
+    echo "[borag-firewall] Applied strict default-DROP (IPv4 + IPv6, allowlisted packages: ${cnt})"
+}
+
+do_status() {
+    echo "=== borag-firewall status ==="
+    echo "State            : $(getprop sys.borag.firewall 2>/dev/null || echo unknown)"
+    echo "Default policy   : DROP all outbound (IPv4 + IPv6, lo permitted)"
+    echo "Allowlisted pkgs :"
+    pkgs="$(iter_allow_pkgs)"
+    if [ -z "$pkgs" ]; then
+        echo "  (none — strict 100% outbound block)"
+    else
+        for p in $pkgs; do
+            echo "  + $p (uid=$(resolve_uid "$p" || echo '?'))"
+        done
+    fi
+    echo ""
+    echo "--- iptables -S ${CHAIN} ---"
+    "$IPT" -w -S "$CHAIN" 2>/dev/null || echo "  (not initialized)"
+    echo ""
+    echo "--- ip6tables -S ${CHAIN} ---"
+    "$IP6T" -w -S "$CHAIN" 2>/dev/null || echo "  (not initialized)"
+}
+
+do_allow() {
+    pkg="${1:-}"
+    [ -n "$pkg" ] || { echo "Usage: borag-firewall allow <package>" >&2; exit 1; }
+    mkdir -p "$USER_DIR"
+    touch "$USER_ALLOW"
+    if ! grep -qx "$pkg" "$USER_ALLOW" 2>/dev/null; then
+        echo "$pkg" >> "$USER_ALLOW"
+    fi
+    do_apply
+}
+
+do_deny() {
+    pkg="${1:-}"
+    [ -n "$pkg" ] || { echo "Usage: borag-firewall deny <package>" >&2; exit 1; }
+    if [ -f "$USER_ALLOW" ]; then
+        grep -vx "$pkg" "$USER_ALLOW" > "${USER_ALLOW}.tmp" 2>/dev/null || true
+        mv "${USER_ALLOW}.tmp" "$USER_ALLOW"
+    fi
+    do_apply
+}
+
+do_reset() {
+    rm -f "$USER_ALLOW"
+    do_apply
+}
+
+do_list() {
+    allowed=" $(iter_allow_pkgs | tr '\n' ' ') "
+    echo "UID    STATE    PACKAGE"
+    pm list packages -U 2>/dev/null | while read -r line; do
+        p="${line#package:}"
+        uid="${p#* uid:}"
+        p="${p% uid:*}"
+        if dumpsys package "$p" 2>/dev/null | grep -q "android.permission.INTERNET"; then
+            case "$allowed" in
+                *" $p "*) st="ALLOW" ;;
+                *)        st="DROP " ;;
+            esac
+            printf "%-6s %-8s %s\n" "$uid" "$st" "$p"
+        fi
+    done | sort -n
+}
+
+case "${1:-status}" in
+    apply)  do_apply ;;
+    status) do_status ;;
+    allow)  do_allow "${2:-}" ;;
+    deny)   do_deny "${2:-}" ;;
+    reset)  do_reset ;;
+    list)   do_list ;;
+    *)
+        echo "Usage: borag-firewall {apply|status|allow <pkg>|deny <pkg>|reset|list}" >&2
+        exit 1
+        ;;
+esac

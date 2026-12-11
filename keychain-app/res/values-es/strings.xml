@@ -5,7 +5,7 @@
     <string name="badge_hid_off">HID inactivo</string>
 
     <string name="tab_hid">Teclado HID</string>
-    <string name="tab_control">USB y Off-Grid</string>
+    <string name="tab_control">USB y Firewall</string>
 
     <string name="section_input">ENTRADA PROTEGIDA</string>
     <string name="input_hint">Tocá e inyectá con Magikeyboard o escribí…</string>
@@ -45,14 +45,13 @@
     <string name="btn_usb_reset">USB Normal (ADB)</string>
     <string name="btn_usb_ufp">USB-C UFP</string>
 
-    <string name="section_radios">RADIOS OFF-GRID</string>
-    <string name="btn_offgrid">Off-Grid</string>
-    <string name="btn_radios_on">Radios ON</string>
-    <string name="btn_wifi_on">Wi-Fi ON</string>
+    <string name="section_firewall">FIREWALL DE KERNEL (AIR-GAP)</string>
+    <string name="btn_fw_reset">Bloquear todo</string>
+    <string name="btn_fw_list">Auditar apps</string>
 
     <string name="section_console">ESTADO EN VIVO</string>
     <string name="btn_refresh">Actualizar</string>
-    <string name="console_idle">Tocá Actualizar para ver USB y radios.</string>
+    <string name="console_idle">Tocá Actualizar para ver USB y firewall.</string>
     <string name="console_running">Ejecutando: %1$s…</string>
     <string name="console_loading">Consultando estado…</string>
 </resources>

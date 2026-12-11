@@ -496,11 +496,11 @@ public class MainActivity extends Activity {
         Button hidOnlyBtn = makePillButton(getString(R.string.btn_hid_only), cPrimary, cOnPrimary, 13.5f, 22);
         hidOnlyBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         hidOnlyBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid hid-only"); }
+            @Override public void onClick(View v) { runControlAction("hid-only", "/product/bin/borag-hid hid-only"); }
         });
         Button adbHidBtn = makePillButton(getString(R.string.btn_adb_hid), cPrimaryContainer, cOnPrimaryContainer, 13.5f, 22);
         adbHidBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid adb+hid"); }
+            @Override public void onClick(View v) { runControlAction("adb+hid", "/product/bin/borag-hid adb+hid"); }
         });
         LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(46), 1f);
         half.rightMargin = dp(8);
@@ -517,11 +517,11 @@ public class MainActivity extends Activity {
 
         Button resetBtn = makePillButton(getString(R.string.btn_usb_reset), cSurfaceHigh, cOnSurface, 12.5f, 22);
         resetBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid reset"); }
+            @Override public void onClick(View v) { runControlAction("reset", "/product/bin/borag-hid reset"); }
         });
         Button ufpBtn = makePillButton(getString(R.string.btn_usb_ufp), cSurfaceHigh, cOnSurface, 12.5f, 22);
         ufpBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-hid ufp"); }
+            @Override public void onClick(View v) { runControlAction("ufp", "/product/bin/borag-hid ufp"); }
         });
         LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
         half2.rightMargin = dp(8);
@@ -530,9 +530,9 @@ public class MainActivity extends Activity {
         usbCard.addView(uRow2, r2Lp);
         col.addView(usbCard);
 
-        // 2. Off-Grid Radios Card
+        // 2. Kernel Netfilter Firewall Card
         LinearLayout radCard = makeCard();
-        radCard.addView(makeSectionLabel(getString(R.string.section_radios)));
+        radCard.addView(makeSectionLabel(getString(R.string.section_firewall)));
 
         LinearLayout rRow = new LinearLayout(this);
         rRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -541,25 +541,18 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rrLp.topMargin = dp(10);
 
-        Button offBtn = makePillButton(getString(R.string.btn_offgrid), cPrimaryContainer, cOnPrimaryContainer, 12.5f, 20);
-        offBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-radios off"); }
+        Button blockAllBtn = makePillButton(getString(R.string.btn_fw_reset), cPrimaryContainer, cOnPrimaryContainer, 12.5f, 22);
+        blockAllBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { runControlAction("fw-reset", "/product/bin/borag-firewall reset"); }
         });
-        Button onBtn = makePillButton(getString(R.string.btn_radios_on), cTertiaryContainer, cOnTertiaryContainer, 12.5f, 20);
-        onBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-radios on"); }
+        Button fwListBtn = makePillButton(getString(R.string.btn_fw_list), cTertiaryContainer, cOnTertiaryContainer, 12.5f, 22);
+        fwListBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { runControlAction("fw-list", "/product/bin/borag-firewall list"); }
         });
-        Button wifiBtn = makePillButton(getString(R.string.btn_wifi_on), cTertiaryContainer, cOnTertiaryContainer, 12.5f, 20);
-        wifiBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { runControlCmd("/product/bin/borag-radios on --wifi"); }
-        });
-        LinearLayout.LayoutParams w1 = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        w1.rightMargin = dp(6);
-        LinearLayout.LayoutParams w2 = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        w2.rightMargin = dp(6);
-        rRow.addView(offBtn, w1);
-        rRow.addView(onBtn, w2);
-        rRow.addView(wifiBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        LinearLayout.LayoutParams fwHalf = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        fwHalf.rightMargin = dp(8);
+        rRow.addView(blockAllBtn, fwHalf);
+        rRow.addView(fwListBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
         radCard.addView(rRow, rrLp);
         col.addView(radCard);
 
@@ -754,16 +747,23 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void runControlCmd(final String cmd) {
-        mConsoleText.setText(getString(R.string.console_running, cmd));
+    private void runControlAction(final String ctlAction, final String rootCmd) {
+        mConsoleText.setText(getString(R.string.console_running, ctlAction));
         mExec.execute(new Runnable() {
             @Override public void run() {
-                final RootShell.Result r = RootShell.run(cmd);
-                final RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-radios status");
+                final String out;
+                if (RootShell.hasSu()) {
+                    RootShell.Result r = RootShell.run(rootCmd);
+                    RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-firewall status");
+                    out = r.output + "\n\n" + st.output;
+                } else {
+                    RootShell.Result r = RootShell.runCtlAction(ctlAction);
+                    out = r.output;
+                }
                 mMain.post(new Runnable() {
                     @Override public void run() {
                         refreshHidBadge();
-                        mConsoleText.setText(r.output + "\n\n" + st.output);
+                        mConsoleText.setText(out);
                     }
                 });
             }
@@ -774,11 +774,18 @@ public class MainActivity extends Activity {
         mConsoleText.setText(R.string.console_loading);
         mExec.execute(new Runnable() {
             @Override public void run() {
-                final RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-radios status");
+                final String out;
+                if (RootShell.hasSu()) {
+                    RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-firewall status");
+                    out = st.output;
+                } else {
+                    RootShell.Result st = RootShell.runCtlAction("status");
+                    out = st.output;
+                }
                 mMain.post(new Runnable() {
                     @Override public void run() {
                         refreshHidBadge();
-                        mConsoleText.setText(st.output);
+                        mConsoleText.setText(out);
                     }
                 });
             }

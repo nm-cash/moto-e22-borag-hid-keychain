@@ -3,12 +3,12 @@
 # Requires 4-byte f_hid hidg_alloc() fix in boot_a.img (scripts/patch_boot_hid.py).
 #
 # Usage:
-#   borag-hid adb+hid   Composite ADB + HID Boot Keyboard (/dev/hidg0) on 0x0e8d:0x201c
-#   borag-hid hid-only  Pure USB Keyboard (stops adbd, 0x1d6b:0x0104, 100 mA, no phone ID)
-#   borag-hid reset     Restore stock Motorola ADB USB profile (0x0e8d:0x201c)
-#   borag-hid ufp       Request USB-C port0 Peripheral (UFP/sink) role for C-to-C cables
-#   borag-hid status    Show UDC, linked functions, hid.gs0 attrs, /dev/hidg*, and USB-C role
-#   borag-hid test      Send a safe test string ("ok\n") to /dev/hidg0 after 2 seconds
+#   borag-hid adb+hid     Composite ADB + HID Boot Keyboard (/dev/hidg0) on 0x0e8d:0x201c
+#   borag-hid hid-only    Pure USB Keyboard (stops adbd, 0x1d6b:0x0104, 100 mA, no phone ID)
+#   borag-hid reset       Restore stock Motorola ADB USB profile (0x0e8d:0x201c)
+#   borag-hid ufp         Request USB-C port0 Peripheral (UFP/sink) role for C-to-C cables
+#   borag-hid status      Show UDC, linked functions, hid.gs0 attrs, /dev/hidg*, and USB-C role
+#   borag-hid ctl <cmd>   No-root init wrapper (runs cmd, writes /data/misc/borag/status.txt, clears prop)
 
 trap '' HUP
 set -e
@@ -126,6 +126,41 @@ UDC="$(ls /sys/class/udc 2>/dev/null | head -n 1)"
 [ -n "$UDC" ] || UDC="$UDC_NAME"
 
 case "$MODE" in
+    ctl)
+        SUB="${2:-status}"
+        OUT_DIR="/data/misc/borag"
+        OUT_FILE="${OUT_DIR}/status.txt"
+        TMP_FILE="${OUT_DIR}/.status.tmp"
+        mkdir -p "$OUT_DIR"
+        chcon u:object_r:borag_data_file:s0 "$OUT_DIR" 2>/dev/null || true
+        chmod 0755 "$OUT_DIR" 2>/dev/null || true
+        {
+            case "$SUB" in
+                hid-only|adb+hid|reset|ufp)
+                    /system/bin/sh "$0" "$SUB" 2>&1 || true
+                    echo ""
+                    ;;
+                fw-reset)
+                    /system/bin/sh /product/bin/borag-firewall reset 2>&1 || true
+                    echo ""
+                    ;;
+                fw-list)
+                    /system/bin/sh /product/bin/borag-firewall list 2>&1 || true
+                    echo ""
+                    ;;
+                status)
+                    ;;
+            esac
+            /system/bin/sh "$0" status 2>&1 || true
+            echo ""
+            /system/bin/sh /product/bin/borag-firewall status 2>&1 || true
+        } > "$TMP_FILE" 2>&1
+        chmod 0644 "$TMP_FILE" 2>/dev/null || true
+        chcon u:object_r:borag_data_file:s0 "$TMP_FILE" 2>/dev/null || true
+        mv -f "$TMP_FILE" "$OUT_FILE"
+        setprop sys.borag.hid_req done 2>/dev/null || true
+        exit 0
+        ;;
     status)
         show_status
         exit 0
@@ -251,9 +286,15 @@ setprop sys.borag.hid "$MODE" 2>/dev/null || true
 sleep 1
 DEV="$(find_hidg || true)"
 if [ -n "$DEV" ]; then
-    chmod 0600 "$DEV"
-    echo "[+] SUCCESS: $DEV ready (mode=$MODE, root-only 0600)"
-    ls -la "$DEV"
+    # Label strictly as borag_hidg_device so SELinux Enforcing restricts access ONLY to borag_keychain_app & borag_ctl
+    if chcon u:object_r:borag_hidg_device:s0 "$DEV" 2>/dev/null; then
+        chmod 0666 "$DEV"
+        echo "[+] SUCCESS: $DEV ready (mode=$MODE, SELinux-locked borag_hidg_device)"
+    else
+        chmod 0600 "$DEV"
+        echo "[+] SUCCESS: $DEV ready (mode=$MODE, root-only 0600)"
+    fi
+    ls -laZ "$DEV" 2>/dev/null || ls -la "$DEV"
 else
     echo "[!] /dev/hidg* did not appear."
     exit 1

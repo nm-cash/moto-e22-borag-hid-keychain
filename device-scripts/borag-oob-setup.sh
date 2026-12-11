@@ -44,7 +44,13 @@ settings put secure location_mode 0 2>/dev/null || true
 /product/bin/borag-radios off >> /dev/kmsg 2>&1 || /product/bin/borag-radios off >/dev/null 2>&1 || true
 log_msg "Off-Grid mode enforced (sys.borag.radios=$(getprop sys.borag.radios))"
 
-# 1b. Ensure native AOSP Files (DocumentsUIGoogle) launcher icon is exposed in App Drawer
+# 1b. Enforce permanent outbound kernel firewall (default block-all IPv4/IPv6; user exceptions in /data/misc/borag/firewall.allow)
+if [ -x /product/bin/borag-firewall ]; then
+    /product/bin/borag-firewall apply >/dev/null 2>&1 || true
+    log_msg "Kernel firewall enforced (sys.borag.firewall=$(getprop sys.borag.firewall))"
+fi
+
+# 1c. Ensure native AOSP Files (DocumentsUIGoogle) launcher icon is exposed in App Drawer
 pm enable com.google.android.documentsui/com.android.documentsui.LauncherActivity >/dev/null 2>&1 || true
 
 # 2. One-time seed of Magisk Manager into /data/app after a clean Factory Reset

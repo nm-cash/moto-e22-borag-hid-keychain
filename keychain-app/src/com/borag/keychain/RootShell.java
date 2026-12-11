@@ -2,12 +2,31 @@ package com.borag.keychain;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Method;
 
 /**
- * Lightweight root shell helper using Magisk (/debug_ramdisk/su or su).
+ * Dual-mode control helper:
+ *  - No-root mode: triggers init via sys.borag.hid_req (SELinux borag_hid_req_prop) and reads /data/misc/borag/status.txt.
+ *  - Rooted mode : falls back to Magisk su (/debug_ramdisk/su) when available.
  */
 public final class RootShell {
+
+    private static final String PROP_REQ = "sys.borag.hid_req";
+    private static final String STATUS_PATH = "/data/misc/borag/status.txt";
+
+    public static boolean hasSu() {
+        String[] candidates = new String[] {
+                "/debug_ramdisk/su",
+                "/sbin/su",
+                "/system/bin/su"
+        };
+        for (String c : candidates) {
+            if (new File(c).canExecute()) return true;
+        }
+        return false;
+    }
 
     public static String findSu() {
         String[] candidates = new String[] {
@@ -29,6 +48,59 @@ public final class RootShell {
             this.code = code;
             this.output = output;
         }
+    }
+
+    public static String getProp(String key) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method m = sp.getMethod("get", String.class, String.class);
+            return (String) m.invoke(null, key, "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static boolean setProp(String key, String val) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method m = sp.getMethod("set", String.class, String.class);
+            m.invoke(null, key, val);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Triggers an init-backed borag_ctl action via sys.borag.hid_req without root/su.
+     */
+    public static Result runCtlAction(String action) {
+        if (!setProp(PROP_REQ, action)) {
+            return new Result(-1, "SELinux denied setting " + PROP_REQ + "=" + action);
+        }
+        for (int i = 0; i < 60; i++) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            String st = getProp(PROP_REQ);
+            if ("done".equals(st)) {
+                return new Result(0, readFile(STATUS_PATH));
+            }
+        }
+        String partial = readFile(STATUS_PATH);
+        return new Result(0, partial.isEmpty() ? ("Action triggered (" + action + "); tap Refresh.") : partial);
+    }
+
+    private static String readFile(String path) {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(path)))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(line);
+            }
+        } catch (Exception e) {
+            return "";
+        }
+        return sb.toString();
     }
 
     public static Result run(String cmd) {
