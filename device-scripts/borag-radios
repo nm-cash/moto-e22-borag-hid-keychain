@@ -2,7 +2,7 @@
 # borag-radios — Fail-closed Off-Grid wireless & modem toggle for Motorola Moto E22 (MT6765H)
 #
 # Usage:
-#   borag-radios off            Unload all 7 Connsys .ko modules + silence RIL/IMS/GPS/loggers
+#   borag-radios off            Power down Wi-Fi RF, unload safe Connsys .ko modules & silence daemons
 #   borag-radios on [--wifi]    Reload Connsys .ko modules & Wi-Fi/BT daemons (temporary until reboot)
 #   borag-radios status         Show loaded modules, radio daemons, rfkill, and network interfaces
 #
@@ -15,9 +15,14 @@ MOD_DIR="/vendor/lib/modules"
 CONNSYS_SVCS="wificond vendor.wifi_hal_legacy wlan_assistant bluetooth-1-1 mnld agpsd lbs_dbg connsyslogger wmt_launcher"
 LOGGER_SVCS="emdlogger1 mobile_log_d"
 
-# NOTE: Do NOT rmmod wmt_drv — its kernel module_exit deadlocks in osal_thread_destroy/kthread_stop.
-# Unloading all 5 radio leaf modules + connfem removes Wi-Fi, BT, GPS, FM & RF front-end from the kernel.
-CONNSYS_MODS_UNLOAD="wlan_drv_gen4m wmt_chrdev_wifi bt_drv_connac1x gps_drv fmradio_drv_mt6631 connfem"
+# NOTE: Do NOT rmmod:
+#   - wmt_drv: module_exit deadlocks in osal_thread_destroy/kthread_stop.
+#   - wlan_drv_gen4m (and its dep wmt_chrdev_wifi): registers kal_bat_volt_notifier_callback via
+#     lbat_user_register() on MT6358 PMIC without unregistering on rmmod, causing an instant IABT
+#     kernel panic in bat_h_int_handler whenever battery drops <= 3650 mV (~36%) unplugged.
+# Instead, Wi-Fi RF is powered down via /dev/wmtWifi (0), all Wi-Fi/BT/GPS/WMT daemons are stopped
+# (no wlan0 interface exists), and the 4 safe leaf/FEM modules below are cleanly unloaded.
+CONNSYS_MODS_UNLOAD="bt_drv_connac1x gps_drv fmradio_drv_mt6631 connfem"
 CONNSYS_MODS_LOAD="connfem.ko bt_drv_connac1x.ko fmradio_drv_mt6631.ko gps_drv.ko wmt_chrdev_wifi.ko wlan_drv_gen4m.ko"
 
 stop_svc() {
@@ -55,6 +60,10 @@ do_off_early() {
         done
         sleep 1
     done
+    # Ensure wlan0 stays down if it somehow came up while wlan_drv_gen4m remains safely mapped & idle
+    if [ -d /sys/class/net/wlan0 ]; then
+        ip link set wlan0 down 2>/dev/null || true
+    fi
     for r in /sys/class/rfkill/rfkill*; do
         [ -w "${r}/state" ] && echo 0 > "${r}/state" 2>/dev/null || true
     done
@@ -85,8 +94,11 @@ do_off() {
         stop_svc "$s"
     done
 
-    # 4. Unload all 5 MediaTek Connsys radio modules + connfem in strict dependency order
+    # 4. Ensure wlan0 is down and unload the 4 safe Connsys modules (BT, GPS, FM, RF front-end)
     sleep 1
+    if [ -d /sys/class/net/wlan0 ]; then
+        ip link set wlan0 down 2>/dev/null || true
+    fi
     for m in $CONNSYS_MODS_UNLOAD; do
         if mod_loaded "$m"; then
             rmmod "$m" 2>/dev/null || { sleep 1; rmmod "$m" 2>/dev/null || echo "  [warn] could not rmmod $m"; }
@@ -152,7 +164,7 @@ do_status() {
             echo "  [UNLOADED] $m"
         fi
     done
-    echo "  Total Connsys radio modules loaded: ${loaded_cnt}/6 (wmt_drv core stays idle)"
+    echo "  Total unloadable Connsys modules loaded: ${loaded_cnt}/4 (wmt_drv/wlan_drv_gen4m stay idle)"
     echo ""
     echo "--- Running Connsys/logger daemons ---"
     running_cnt=0
