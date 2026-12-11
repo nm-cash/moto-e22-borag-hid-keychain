@@ -105,6 +105,10 @@ public final class RootShell {
     }
 
     public static Result run(String cmd) {
+        return run(cmd, 8);
+    }
+
+    public static Result run(String cmd, int timeoutSeconds) {
         final StringBuilder sb = new StringBuilder();
         Process p = null;
         try {
@@ -126,13 +130,13 @@ public final class RootShell {
                 }
             });
             reader.start();
-            boolean finished = p.waitFor(6, TimeUnit.SECONDS);
+            boolean finished = p.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {
                 p.destroyForcibly();
                 reader.join(500);
                 synchronized (sb) {
                     if (sb.length() > 0) sb.append('\n');
-                    sb.append("[timeout after 6s: ").append(cmd).append("]");
+                    sb.append("[timeout after ").append(timeoutSeconds).append("s: ").append(cmd).append("]");
                 }
                 return new Result(-2, sb.toString());
             }

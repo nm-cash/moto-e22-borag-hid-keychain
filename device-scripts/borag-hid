@@ -72,8 +72,27 @@ clear_config_links() {
 }
 
 safe_link() {
-    rm -f "$2" 2>/dev/null || true
-    ln -s "$1" "$2"
+    src="$1"
+    dst="$2"
+    want="$(basename "$src")"
+    i=0
+    while [ "$i" -lt 4 ]; do
+        if [ -L "$dst" ]; then
+            cur="$(readlink "$dst" 2>/dev/null || true)"
+            case "$cur" in
+                *"/$want"|"$want") return 0 ;;
+            esac
+            rm -f "$dst" 2>/dev/null || true
+        fi
+        if ln -sfn "$src" "$dst" 2>/dev/null; then
+            return 0
+        fi
+        echo "" > "$G/UDC" 2>/dev/null || true
+        rm -f "$dst" 2>/dev/null || true
+        sleep 0.1
+        i=$((i + 1))
+    done
+    ln -sfn "$src" "$dst"
 }
 
 show_status() {
@@ -192,8 +211,8 @@ case "$MODE" in
             sleep 0.1
             i=$((i + 1))
         done
-        # Give init a brief moment if sys.usb.ffs.ready=1 triggered an init USB rule, then take clean control
-        sleep 0.2
+        # Wait briefly for UsbDeviceManager/init to finish reacting to adb_enabled=1 before taking control
+        sleep 0.4
         clear_config_links
         echo 1 > "$G/os_desc/use" 2>/dev/null || true
         echo 0x0200 > "$G/bcdUSB" 2>/dev/null || true
