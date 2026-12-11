@@ -39,9 +39,43 @@ write_desc() {
     fi
 }
 
+detect_live_mode() {
+    has_adb=0
+    has_hid=0
+    for f in "$CFG"/f* "$CFG"/hid.*; do
+        [ -L "$f" ] || continue
+        target="$(readlink "$f" 2>/dev/null || true)"
+        case "$target" in
+            *ffs.adb*) has_adb=1 ;;
+            *hid.gs0*) has_hid=1 ;;
+        esac
+    done
+    if [ "$has_hid" -eq 1 ] && [ "$has_adb" -eq 1 ]; then
+        echo "adb+hid"
+    elif [ "$has_hid" -eq 1 ]; then
+        echo "hid-only"
+    elif [ "$has_adb" -eq 1 ]; then
+        echo "stock (adb)"
+    else
+        echo "detached"
+    fi
+}
+
+clear_config_links() {
+    echo "" > "$G/UDC" 2>/dev/null || true
+    for f in "$CFG"/f* "$CFG"/hid.*; do
+        [ -L "$f" ] && rm -f "$f"
+    done
+}
+
+safe_link() {
+    rm -f "$2" 2>/dev/null || true
+    ln -s "$1" "$2"
+}
+
 show_status() {
     echo "=== borag-hid status ==="
-    echo "Mode             : $(getprop sys.borag.hid 2>/dev/null || echo stock)"
+    echo "Mode             : $(detect_live_mode)"
     echo "UDC active       : $(cat "$G/UDC" 2>/dev/null || echo none)"
     echo "VID:PID          : $(cat "$G/idVendor" 2>/dev/null):$(cat "$G/idProduct" 2>/dev/null)"
     echo "adbd             : $(getprop init.svc.adbd 2>/dev/null)"
@@ -102,10 +136,15 @@ case "$MODE" in
         exit 0
         ;;
     reset)
-        echo "" > "$G/UDC" 2>/dev/null || true
-        for f in "$CFG"/f* "$CFG"/hid.*; do
-            [ -L "$f" ] && rm -f "$f"
+        start adbd 2>/dev/null || true
+        i=0
+        while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 25 ]; do
+            sleep 0.1
+            i=$((i + 1))
         done
+        # Give init a brief moment if sys.usb.ffs.ready=1 triggered an init USB rule, then take clean control
+        sleep 0.2
+        clear_config_links
         echo 1 > "$G/os_desc/use" 2>/dev/null || true
         echo 0x0200 > "$G/bcdUSB" 2>/dev/null || true
         echo 0x0E8D > "$G/idVendor" 2>/dev/null || true
@@ -115,13 +154,7 @@ case "$MODE" in
         echo "$(getprop ro.product.manufacturer)" > "$G/strings/0x409/manufacturer" 2>/dev/null || true
         echo "$(getprop ro.product.model)" > "$G/strings/0x409/product" 2>/dev/null || true
         echo "adb" > "$CFG/strings/0x409/configuration" 2>/dev/null || true
-        start adbd 2>/dev/null || true
-        i=0
-        while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 20 ]; do
-            sleep 0.1
-            i=$((i + 1))
-        done
-        ln -s "$G/functions/ffs.adb" "$CFG/f1"
+        safe_link "$G/functions/ffs.adb" "$CFG/f1"
         echo "$UDC" > "$G/UDC"
         setprop sys.borag.hid stock 2>/dev/null || true
         echo "[+] Restored stock ADB USB profile (0x0e8d:0x201c)."
@@ -142,20 +175,28 @@ rebind_udc() {
 }
 trap rebind_udc EXIT
 
-# 1. Detach UDC and unlink all existing functions cleanly
-echo "" > "$G/UDC" 2>/dev/null || true
-for f in "$CFG"/f* "$CFG"/hid.*; do
-    [ -L "$f" ] && rm -f "$f"
-done
+# 1. Start adbd first for adb+hid (so init doesn't race and recreate f1 after we unlink)
+if [ "$MODE" = "adb+hid" ]; then
+    start adbd 2>/dev/null || true
+    i=0
+    while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 25 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    sleep 0.2
+fi
 
-# 2. Configure hid.gs0 as strict USB HID 1.11 Boot Keyboard (63-byte atomic report_desc)
+# 2. Detach UDC and unlink all existing functions cleanly
+clear_config_links
+
+# 3. Configure hid.gs0 as strict USB HID 1.11 Boot Keyboard (63-byte atomic report_desc)
 mkdir -p "$FUNC"
 echo 1 > "$FUNC/protocol"
 echo 1 > "$FUNC/subclass"
 echo 8 > "$FUNC/report_length"
 write_desc
 
-# 3. Apply mode-specific USB descriptors & links (avoid touching sys.usb.config so init.mt6765.usb.rc never clobbers)
+# 4. Apply mode-specific USB descriptors & links (avoid touching sys.usb.config so init.mt6765.usb.rc never clobbers)
 if [ "$MODE" = "hid-only" ]; then
     stop adbd 2>/dev/null || true
     echo 0 > "$G/os_desc/use" 2>/dev/null || true
@@ -171,14 +212,8 @@ if [ "$MODE" = "hid-only" ]; then
     echo 100 > "$CFG/MaxPower" 2>/dev/null || true
     echo 0xa0 > "$CFG/bmAttributes" 2>/dev/null || true
     echo "USB Keyboard" > "$CFG/strings/0x409/configuration" 2>/dev/null || true
-    ln -s "$FUNC" "$CFG/f1"
+    safe_link "$FUNC" "$CFG/f1"
 else
-    start adbd 2>/dev/null || true
-    i=0
-    while [ "$(getprop sys.usb.ffs.ready)" != "1" ] && [ "$i" -lt 20 ]; do
-        sleep 0.1
-        i=$((i + 1))
-    done
     echo 0x0200 > "$G/bcdUSB" 2>/dev/null || true
     echo 0x00 > "$G/bDeviceClass" 2>/dev/null || true
     echo 0x00 > "$G/bDeviceSubClass" 2>/dev/null || true
@@ -188,8 +223,8 @@ else
     echo 500 > "$CFG/MaxPower" 2>/dev/null || true
     echo 0x80 > "$CFG/bmAttributes" 2>/dev/null || true
     echo "adb_hid" > "$CFG/strings/0x409/configuration" 2>/dev/null || true
-    ln -s "$G/functions/ffs.adb" "$CFG/f1"
-    ln -s "$FUNC" "$CFG/f2"
+    safe_link "$G/functions/ffs.adb" "$CFG/f1"
+    safe_link "$FUNC" "$CFG/f2"
 fi
 
 # 4. Rebind UDC
