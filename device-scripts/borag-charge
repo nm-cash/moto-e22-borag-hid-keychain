@@ -1,0 +1,137 @@
+#!/system/bin/sh
+# borag-charge — Persistent controller for borag's native kernel BQ25601 battery health guard
+# Drives /sys/devices/platform/charger/borag_charge_ctl (0% extra daemon overhead, Android 15/16 & LineageOS standard).
+#
+# Config persisted in /data/misc/borag/charge.conf
+#
+# Usage:
+#   borag-charge apply              Load /data/misc/borag/charge.conf and apply to kernel
+#   borag-charge status             Print live kernel guard state + battery telemetry
+#   borag-charge set <k=v ...>      Update one or more settings (enable, stop, resume, max_temp, cv_mv) and persist
+#   borag-charge bypass <0|1>       Toggle immediate hardware Battery Idle / Bypass (transient, resets on unplug)
+#   borag-charge once <0|1>         Toggle one-time 100% calibration charge (auto-clears on full unplug)
+#   borag-charge reset              Restore recommended defaults (enable=1 stop=80 resume=75 max_temp=42 cv_mv=0)
+
+set -eu
+
+CONF_DIR="/data/misc/borag"
+CONF_FILE="${CONF_DIR}/charge.conf"
+SYS_CTL="/sys/devices/platform/charger/borag_charge_ctl"
+PSY="/sys/class/power_supply/battery"
+
+# Recommended Li-ion longevity defaults (20-80 rule + 42C thermal cutoff)
+ENABLE=1
+STOP=80
+RESUME=75
+MAX_TEMP=42
+CV_MV=0
+
+load_conf() {
+    if [ -r "$CONF_FILE" ]; then
+        while IFS='=' read -r k v; do
+            case "$k" in
+                ENABLE)   ENABLE="$v" ;;
+                STOP)     STOP="$v" ;;
+                RESUME)   RESUME="$v" ;;
+                MAX_TEMP) MAX_TEMP="$v" ;;
+                CV_MV)    CV_MV="$v" ;;
+            esac
+        done < "$CONF_FILE"
+    fi
+}
+
+save_conf() {
+    mkdir -p "$CONF_DIR"
+    cat > "${CONF_FILE}.tmp" <<EOF
+ENABLE=${ENABLE}
+STOP=${STOP}
+RESUME=${RESUME}
+MAX_TEMP=${MAX_TEMP}
+CV_MV=${CV_MV}
+EOF
+    chmod 0644 "${CONF_FILE}.tmp" 2>/dev/null || true
+    mv -f "${CONF_FILE}.tmp" "$CONF_FILE"
+}
+
+write_ctl() {
+    if [ ! -w "$SYS_CTL" ]; then
+        echo "[!] $SYS_CTL not found (requires borag kernel #7+ with 0003-mtk-charger-borag-charge-limit.patch)" >&2
+        exit 1
+    fi
+    printf '%s\n' "$1" > "$SYS_CTL"
+}
+
+do_apply() {
+    load_conf
+    write_ctl "enable=${ENABLE} stop=${STOP} resume=${RESUME} max_temp=${MAX_TEMP} cv_mv=${CV_MV}"
+    setprop sys.borag.charge "enable=${ENABLE},stop=${STOP},resume=${RESUME}" 2>/dev/null || true
+    echo "[borag-charge] Applied: $(cat "$SYS_CTL" 2>/dev/null)"
+}
+
+do_status() {
+    echo "=== borag-charge status ==="
+    if [ -r "$SYS_CTL" ]; then
+        echo "Kernel guard : $(cat "$SYS_CTL" 2>/dev/null)"
+    else
+        echo "Kernel guard : unavailable ($SYS_CTL missing)"
+    fi
+    if [ -d "$PSY" ]; then
+        echo "Level        : $(cat "$PSY/capacity" 2>/dev/null || echo ?)%"
+        echo "Status       : $(cat "$PSY/status" 2>/dev/null || echo ?)"
+        echo "Voltage uV   : $(cat "$PSY/voltage_now" 2>/dev/null || echo ?)"
+        echo "Current uA   : $(cat "$PSY/current_now" 2>/dev/null || echo ?)"
+        echo "Temp dC      : $(cat "$PSY/temp" 2>/dev/null || echo ?)"
+    fi
+}
+
+do_set() {
+    load_conf
+    for arg in "$@"; do
+        k="${arg%%=*}"
+        v="${arg#*=}"
+        case "$k" in
+            enable)   ENABLE="$v" ;;
+            stop)     STOP="$v" ;;
+            resume)   RESUME="$v" ;;
+            max_temp) MAX_TEMP="$v" ;;
+            cv_mv)    CV_MV="$v" ;;
+        esac
+    done
+    save_conf
+    do_apply
+}
+
+do_reset() {
+    ENABLE=1
+    STOP=80
+    RESUME=75
+    MAX_TEMP=42
+    CV_MV=0
+    save_conf
+    write_ctl "enable=${ENABLE} stop=${STOP} resume=${RESUME} max_temp=${MAX_TEMP} cv_mv=${CV_MV} bypass=0 once=0"
+    echo "[borag-charge] Reset to defaults: $(cat "$SYS_CTL" 2>/dev/null)"
+}
+
+CMD="${1:-status}"
+shift || true
+
+case "$CMD" in
+    apply)  do_apply ;;
+    status) do_status ;;
+    set)    do_set "$@" ;;
+    bypass)
+        val="${1:-1}"
+        write_ctl "bypass=${val}"
+        echo "[borag-charge] Bypass=${val}: $(cat "$SYS_CTL" 2>/dev/null)"
+        ;;
+    once)
+        val="${1:-1}"
+        write_ctl "once=${val}"
+        echo "[borag-charge] ChargeOnce=${val}: $(cat "$SYS_CTL" 2>/dev/null)"
+        ;;
+    reset)  do_reset ;;
+    *)
+        echo "Usage: borag-charge {apply|status|set k=v ...|bypass <0|1>|once <0|1>|reset}" >&2
+        exit 1
+        ;;
+esac

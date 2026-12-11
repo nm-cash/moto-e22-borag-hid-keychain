@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Borag Battery</string>
+    <string name="app_subtitle">Native BQ25601 Guard · Air-Gap</string>
+
+    <string name="badge_charging">Charging</string>
+    <string name="badge_bypass">Bypass (Idle)</string>
+    <string name="badge_thermal">Thermal Pause</string>
+    <string name="badge_discharging">Discharging</string>
+    <string name="badge_low">Low (&lt;20%)</string>
+    <string name="badge_full">Full</string>
+
+    <string name="metric_voltage">Voltage</string>
+    <string name="metric_current">Current</string>
+    <string name="metric_temp">Temperature</string>
+    <string name="metric_power">Power</string>
+
+    <string name="guard_summary_on">Kernel guard ON · Stop %1$d%% / Resume %2$d%% · Max %3$d°C</string>
+    <string name="guard_summary_off">Kernel guard OFF · Standard charging</string>
+    <string name="guard_summary_once">100%% calibration active · Auto-restores after unplug</string>
+    <string name="guard_summary_bypass">Hardware bypass active · Powered from USB/charger</string>
+    <string name="guard_unavailable">Kernel guard not detected (kernel #7+ required)</string>
+
+    <string name="section_protection">CHARGING PROTECTION</string>
+    <string name="switch_enable_title">Limit charging (20–80%% longevity)</string>
+    <string name="switch_enable_desc">Pauses BQ25601 battery charging in hardware while powering the phone directly from the charger (0 mA bypass).</string>
+
+    <string name="label_stop_pct">Stop charging at: %1$d%%</string>
+    <string name="label_resume_pct">Resume charging at: %1$d%%</string>
+    <string name="label_max_temp">Thermal pause at: %1$d°C</string>
+    <string name="label_cv_cap">Hardware voltage cap (BQ25601 VREG)</string>
+    <string name="cv_stock">Stock</string>
+
+    <string name="btn_apply">Apply</string>
+    <string name="btn_reset">Defaults</string>
+
+    <string name="section_actions">QUICK ACTIONS</string>
+    <string name="actions_desc">Bypass runs the phone straight from USB/wall power at any %%. Calibrate lets one full 100%% cycle run (recommended every 2–4 weeks) and re-enables the limit automatically.</string>
+    <string name="btn_bypass_off">Bypass Now</string>
+    <string name="btn_bypass_on">Bypass ON</string>
+    <string name="btn_once_off">Charge 100%% Once</string>
+    <string name="btn_once_on">100%% Active</string>
+
+    <string name="tip_min_floor">Tip: Staying between 20%% and 80%% (~3.70–4.10V) extends Li-ion cycle life 2–3×.</string>
+    <string name="status_saved">Settings applied to kernel.</string>
+    <string name="status_error">Error: %1$s</string>
+</resources>

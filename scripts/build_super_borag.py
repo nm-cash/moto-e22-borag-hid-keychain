@@ -270,6 +270,10 @@ def preinstall_product(
         files.append((str(dev_scripts / "borag-offgrid.rc"), "/etc/init/borag-offgrid.rc", 0o644, SELINUX_SYS))
         if (dev_scripts / "borag-hid").is_file():
             files.append((str(dev_scripts / "borag-hid"), "/bin/borag-hid", 0o755, SELINUX_SYS))
+        if (dev_scripts / "borag-firewall").is_file():
+            files.append((str(dev_scripts / "borag-firewall"), "/bin/borag-firewall", 0o755, SELINUX_SYS))
+        if (dev_scripts / "borag-charge").is_file():
+            files.append((str(dev_scripts / "borag-charge"), "/bin/borag-charge", 0o755, SELINUX_SYS))
         mkdirs.append(("/share", 0o755, SELINUX_SYS))
         mkdirs.append(("/share/borag-oob", 0o755, SELINUX_SYS))
         magisk_apk = REPO_ROOT / "apks/Magisk-v31.1.apk"
@@ -327,6 +331,8 @@ def compact_ext4(img_path: Path):
 
 
 def add_hashtree(ext4_path: Path, out_img: Path, part_name: str, avbtool: str):
+    if out_img.exists():
+        out_img.unlink()
     shutil.copyfile(ext4_path, out_img)
     ext4_sz = out_img.stat().st_size
     # Room for sha256 hashtree (~0.8%) + footer + 64 KiB alignment
@@ -457,7 +463,6 @@ def main():
             ("BinaryEye", apks_dir / "BinaryEye-1.76.1.apk"),
             ("Termux", apks_dir / "termux-v0.118.3-arm64-v8a.apk"),
             ("Auxio", apks_dir / "Auxio-v4.1.5.apk"),
-            ("AFWall", apks_dir / "AFWall_5.0.0_Free.apk"),
             ("FossifyNotes", apks_dir / "FossifyNotes-1.7.0.apk"),
             ("KeePassDX", apks_dir / "KeePassDX-4.6.0-libre.apk"),
         ]
@@ -465,6 +470,8 @@ def main():
             preinstall_apks.append(("BoragWallpapers", work_dir / "BoragWallpapers.apk"))
         if (work_dir / "BoragKeychain.apk").is_file():
             preinstall_apks.append(("BoragKeychain", work_dir / "BoragKeychain.apk"))
+        if (work_dir / "BoragBattery.apk").is_file():
+            preinstall_apks.append(("BoragBattery", work_dir / "BoragBattery.apk"))
         overlays = sorted((work_dir / "overlays").glob("Borag*.apk"))
         assert len(overlays) == 4, f"Expected 4 Borag*.apk overlays, found {overlays}"
         bootanim = work_dir / "bootanimation.zip"

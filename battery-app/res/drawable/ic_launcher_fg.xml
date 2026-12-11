@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clean battery shield silhouette centered inside the 72dp adaptive safe zone -->
+    <path
+        android:fillColor="#FFA8F0C6"
+        android:pathData="M48,28h12v5h5c2.2,0 4,1.8 4,4v39c0,2.2 -1.8,4 -4,4H43c-2.2,0 -4,-1.8 -4,-4V37c0,-2.2 1.8,-4 4,-4h5V28zM44,38v37h20V38H44z" />
+    <!-- Healthy 80% fill bar + lightning cut -->
+    <path
+        android:fillColor="#FF4FD88F"
+        android:pathData="M47,49h14v23H47z" />
+    <path
+        android:fillColor="#FF1B3B2B"
+        android:pathData="M56,47l-8,12h5l-2,10l9,-13h-5l1,-9z" />
+</vector>

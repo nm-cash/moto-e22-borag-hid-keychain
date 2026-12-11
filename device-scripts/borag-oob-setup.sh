@@ -50,6 +50,12 @@ if [ -x /product/bin/borag-firewall ]; then
     log_msg "Kernel firewall enforced (sys.borag.firewall=$(getprop sys.borag.firewall))"
 fi
 
+# 1b2. Apply persistent native kernel battery health guard settings (BQ25601 hardware bypass)
+if [ -x /product/bin/borag-charge ]; then
+    /product/bin/borag-charge apply >/dev/null 2>&1 || true
+    log_msg "Battery guard applied ($(getprop sys.borag.charge))"
+fi
+
 # 1c. Ensure native AOSP Files (DocumentsUIGoogle) launcher icon is exposed in App Drawer
 pm enable com.google.android.documentsui/com.android.documentsui.LauncherActivity >/dev/null 2>&1 || true
 

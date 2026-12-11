@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Borag Batería</string>
+    <string name="app_subtitle">Protector BQ25601 Nativo · Air-Gap</string>
+
+    <string name="badge_charging">Cargando</string>
+    <string name="badge_bypass">Bypass (Idle)</string>
+    <string name="badge_thermal">Pausa térmica</string>
+    <string name="badge_discharging">Descargando</string>
+    <string name="badge_low">Baja (&lt;20%)</string>
+    <string name="badge_full">Completa</string>
+
+    <string name="metric_voltage">Voltaje</string>
+    <string name="metric_current">Corriente</string>
+    <string name="metric_temp">Temperatura</string>
+    <string name="metric_power">Potencia</string>
+
+    <string name="guard_summary_on">Protector activo · Parar %1$d%% / Reanudar %2$d%% · Máx %3$d°C</string>
+    <string name="guard_summary_off">Protector desactivado · Carga estándar</string>
+    <string name="guard_summary_once">Calibración 100%% activa · Vuelve al límite al desenchufar</string>
+    <string name="guard_summary_bypass">Bypass hardware activo · Alimentado por USB/cargador</string>
+    <string name="guard_unavailable">Protector de kernel no detectado (requiere kernel #7+)</string>
+
+    <string name="section_protection">PROTECCIÓN DE CARGA</string>
+    <string name="switch_enable_title">Limitar carga (longevidad 20–80%%)</string>
+    <string name="switch_enable_desc">Detiene la carga en el chip BQ25601 y alimenta el teléfono directo desde el cargador (bypass ~0 mA).</string>
+
+    <string name="label_stop_pct">Detener carga en: %1$d%%</string>
+    <string name="label_resume_pct">Reanudar carga en: %1$d%%</string>
+    <string name="label_max_temp">Pausa térmica en: %1$d°C</string>
+    <string name="label_cv_cap">Tope de voltaje hardware (BQ25601 VREG)</string>
+    <string name="cv_stock">Stock</string>
+
+    <string name="btn_apply">Aplicar</string>
+    <string name="btn_reset">Por defecto</string>
+
+    <string name="section_actions">ACCIONES RÁPIDAS</string>
+    <string name="actions_desc">Bypass alimenta el teléfono directo desde USB/pared en cualquier %%. Calibrar habilita una sola carga al 100%% (recomendado cada 2–4 semanas) y reactiva el límite automáticamente.</string>
+    <string name="btn_bypass_off">Bypass ahora</string>
+    <string name="btn_bypass_on">Bypass ON</string>
+    <string name="btn_once_off">Cargar 100%% (1 vez)</string>
+    <string name="btn_once_on">100%% Activo</string>
+
+    <string name="tip_min_floor">Consejo: Mantener la batería entre 20%% y 80%% (~3,70–4,10V) extiende su vida útil 2–3×.</string>
+    <string name="status_saved">Ajustes aplicados en el kernel.</string>
+    <string name="status_error">Error: %1$s</string>
+</resources>

@@ -1,0 +1,237 @@
+diff --git a/drivers/power/supply/mtk_basic_charger.c b/drivers/power/supply/mtk_basic_charger.c
+index 4eed2ff5d..4e0f87089 100644
+--- a/drivers/power/supply/mtk_basic_charger.c
++++ b/drivers/power/supply/mtk_basic_charger.c
+@@ -580,6 +580,9 @@ static int do_algorithm(struct mtk_charger *info)
+ 			pdata->input_current_limit);
+ 		charger_dev_set_charging_current(info->chg1_dev,
+ 			pdata->charging_current_limit);
++		if (info->borag_cv_uv > 0 &&
++		    info->setting.cv > info->borag_cv_uv)
++			info->setting.cv = info->borag_cv_uv;
+ 		charger_dev_set_constant_voltage(info->chg1_dev,
+ 			info->setting.cv);
+ 	}
+diff --git a/drivers/power/supply/mtk_charger.c b/drivers/power/supply/mtk_charger.c
+index b4bff0253..618afe343 100644
+--- a/drivers/power/supply/mtk_charger.c
++++ b/drivers/power/supply/mtk_charger.c
+@@ -933,6 +933,117 @@ static ssize_t charge_onoff_ctrl_store(struct device *dev,struct device_attribut
+ }
+ static DEVICE_ATTR_RW(charge_onoff_ctrl);
+ 
++static ssize_t borag_charge_ctl_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct mtk_charger *info = dev->driver_data;
++
++	if (!info)
++		return -ENODEV;
++
++	return scnprintf(buf, PAGE_SIZE,
++		"enable=%d stop=%d resume=%d max_temp=%d cv_mv=%u bypass=%d once=%d paused_soc=%d paused_temp=%d can_charging=%d uisoc=%d temp=%d\n",
++		info->borag_limit_enable ? 1 : 0,
++		info->borag_stop_pct,
++		info->borag_resume_pct,
++		info->borag_max_temp,
++		info->borag_cv_uv / 1000,
++		info->borag_bypass_now ? 1 : 0,
++		info->borag_charge_once ? 1 : 0,
++		info->borag_paused_soc ? 1 : 0,
++		info->borag_paused_temp ? 1 : 0,
++		info->can_charging ? 1 : 0,
++		get_uisoc(info),
++		info->battery_temp);
++}
++
++static ssize_t borag_charge_ctl_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t size)
++{
++	struct mtk_charger *info = dev->driver_data;
++	char kbuf[160];
++	char *p, *tok;
++	size_t len;
++
++	if (!info)
++		return -ENODEV;
++
++	len = min(size, sizeof(kbuf) - 1);
++	memcpy(kbuf, buf, len);
++	kbuf[len] = '\0';
++
++	p = kbuf;
++	while ((tok = strsep(&p, " \t\r\n,")) != NULL) {
++		char *eq;
++		long val;
++
++		if (!*tok)
++			continue;
++		eq = strchr(tok, '=');
++		if (!eq)
++			continue;
++		*eq++ = '\0';
++		if (kstrtol(eq, 10, &val) != 0)
++			continue;
++
++		if (strcmp(tok, "enable") == 0) {
++			info->borag_limit_enable = (val != 0);
++			if (!info->borag_limit_enable)
++				info->borag_paused_soc = false;
++		} else if (strcmp(tok, "stop") == 0) {
++			if (val < 50)
++				val = 50;
++			if (val > 100)
++				val = 100;
++			info->borag_stop_pct = (int)val;
++			if (info->borag_resume_pct > info->borag_stop_pct - 5)
++				info->borag_resume_pct = max(40, info->borag_stop_pct - 5);
++			if (get_uisoc(info) < info->borag_stop_pct)
++				info->borag_paused_soc = false;
++		} else if (strcmp(tok, "resume") == 0) {
++			if (val < 40)
++				val = 40;
++			if (val > info->borag_stop_pct - 5)
++				val = max(40, info->borag_stop_pct - 5);
++			info->borag_resume_pct = (int)val;
++		} else if (strcmp(tok, "max_temp") == 0) {
++			if (val <= 0) {
++				info->borag_max_temp = 0;
++				info->borag_paused_temp = false;
++			} else {
++				if (val < 35)
++					val = 35;
++				if (val > 50)
++					val = 50;
++				info->borag_max_temp = (int)val;
++			}
++		} else if (strcmp(tok, "cv_mv") == 0) {
++			if (val <= 0) {
++				info->borag_cv_uv = 0;
++			} else {
++				if (val < 3900)
++					val = 3900;
++				if (val > 4400)
++					val = 4400;
++				info->borag_cv_uv = (u32)val * 1000;
++			}
++		} else if (strcmp(tok, "bypass") == 0) {
++			info->borag_bypass_now = (val != 0);
++		} else if (strcmp(tok, "once") == 0) {
++			info->borag_charge_once = (val != 0);
++			if (info->borag_charge_once) {
++				info->borag_paused_soc = false;
++				info->borag_bypass_now = false;
++			}
++		}
++	}
++
++	_wake_up_charger(info);
++	return size;
++}
++
++static DEVICE_ATTR_RW(borag_charge_ctl);
++
+ 
+ /* procfs */
+ static int mtk_chg_current_cmd_show(struct seq_file *m, void *data)
+@@ -1417,6 +1528,35 @@ static void charger_check_status(struct mtk_charger *info)
+ 	if (info->vbusov_stat)
+ 		charging = false;
+ 
++	/* borag native battery health guard (hardware BQ25601 bypass, 0% extra overhead) */
++	{
++		int uisoc = get_uisoc(info);
++
++		if (info->borag_bypass_now) {
++			charging = false;
++		} else if (info->borag_limit_enable && !info->borag_charge_once) {
++			if (uisoc >= info->borag_stop_pct)
++				info->borag_paused_soc = true;
++			else if (uisoc <= info->borag_resume_pct)
++				info->borag_paused_soc = false;
++			if (info->borag_paused_soc)
++				charging = false;
++		} else {
++			info->borag_paused_soc = false;
++		}
++
++		if (info->borag_max_temp > 0) {
++			if (temperature >= info->borag_max_temp)
++				info->borag_paused_temp = true;
++			else if (temperature <= info->borag_max_temp - 3)
++				info->borag_paused_temp = false;
++			if (info->borag_paused_temp)
++				charging = false;
++		} else {
++			info->borag_paused_temp = false;
++		}
++	}
++
+ stop_charging:
+ 	mtk_battery_notify_check(info);
+ 
+@@ -1558,6 +1698,13 @@ static int mtk_charger_plug_out(struct mtk_charger *info)
+ 	charger_dev_set_mivr(info->chg1_dev, info->data.min_charger_voltage);
+ 	charger_dev_plug_out(info->chg1_dev);
+ 
++	/* borag: clear transient bypass/hysteresis and auto-clear 100% calibration after full charge */
++	info->borag_bypass_now = false;
++	info->borag_paused_soc = false;
++	info->borag_paused_temp = false;
++	if (info->borag_charge_once && get_uisoc(info) >= 98)
++		info->borag_charge_once = false;
++
+ 	return 0;
+ }
+ 
+@@ -1867,6 +2014,10 @@ static int mtk_charger_setup_files(struct platform_device *pdev)
+ 	if (ret)
+ 		goto _out;
+ 
++	ret = device_create_file(&(pdev->dev), &dev_attr_borag_charge_ctl);
++	if (ret)
++		goto _out;
++
+ 	battery_dir = proc_mkdir("mtk_battery_cmd", NULL);
+ 	if (!battery_dir) {
+ 		chr_err("%s: mkdir /proc/mtk_battery_cmd failed\n", __func__);
+@@ -2280,6 +2431,17 @@ static int mtk_charger_probe(struct platform_device *pdev)
+ 
+ 	info->chg_alg_nb.notifier_call = chg_alg_event;
+ 
++	/* borag native battery health guard defaults (80% stop, 75% resume, 42C cutoff) */
++	info->borag_limit_enable = true;
++	info->borag_stop_pct = 80;
++	info->borag_resume_pct = 75;
++	info->borag_max_temp = 42;
++	info->borag_cv_uv = 0;
++	info->borag_bypass_now = false;
++	info->borag_charge_once = false;
++	info->borag_paused_soc = false;
++	info->borag_paused_temp = false;
++
+ 	kthread_run(charger_routine_thread, info, "charger_thread");
+ 
+ 
+diff --git a/drivers/power/supply/mtk_charger.h b/drivers/power/supply/mtk_charger.h
+index 6a201074d..fe249748a 100644
+--- a/drivers/power/supply/mtk_charger.h
++++ b/drivers/power/supply/mtk_charger.h
+@@ -317,6 +317,17 @@ struct mtk_charger {
+ 	bool water_detected;
+ 
+ 	bool enable_dynamic_mivr;
++
++	/* borag native battery health guard (BQ25601 hardware bypass & CV cap) */
++	bool borag_limit_enable;
++	int borag_stop_pct;
++	int borag_resume_pct;
++	int borag_max_temp;
++	u32 borag_cv_uv;
++	bool borag_bypass_now;
++	bool borag_charge_once;
++	bool borag_paused_soc;
++	bool borag_paused_temp;
+ };
+ 
+ /* functions which framework needs*/
