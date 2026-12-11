@@ -92,17 +92,23 @@ show_status() {
     echo "--- /dev/hidg* ---"
     ls -la /dev/hidg* 2>/dev/null || echo "  (no /dev/hidg* node)"
     echo "--- USB-C port0 ---"
+    if [ -r /sys/bus/i2c/devices/6-0068/borag_cc_mode ]; then
+        echo "  wusb3801_cc=$(cat /sys/bus/i2c/devices/6-0068/borag_cc_mode 2>/dev/null)"
+    fi
     for f in port_type data_role power_role; do
         [ -f "/sys/class/typec/port0/$f" ] && echo "  $f=$(cat "/sys/class/typec/port0/$f" 2>/dev/null)"
     done
 }
 
-force_ufp() {
-    for p in /sys/class/typec/port*; do
-        [ -d "$p" ] || continue
-        [ -w "$p/data_role" ] && echo "device" > "$p/data_role" 2>/dev/null || true
-        [ -w "$p/power_role" ] && echo "sink" > "$p/power_role" 2>/dev/null || true
-    done
+set_cc_mode() {
+    mode="$1"
+    CC_NODE="/sys/bus/i2c/devices/6-0068/borag_cc_mode"
+    if [ -w "$CC_NODE" ]; then
+        echo "$mode" > "$CC_NODE"
+        echo "[+] WUSB3801 hardware CC mode set to: $(cat "$CC_NODE" 2>/dev/null)"
+    else
+        echo "[!] WUSB3801 borag_cc_mode sysfs not present (stock kernel?)"
+    fi
 }
 
 send_test() {
@@ -166,8 +172,11 @@ case "$MODE" in
         exit 0
         ;;
     ufp)
-        force_ufp
-        echo "[+] Requested USB-C UFP (device/sink) role."
+        set_cc_mode snk
+        exit 0
+        ;;
+    drp)
+        set_cc_mode drp
         exit 0
         ;;
     test)

@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
     private boolean mShowSecret = false;
     private boolean mSuppressWatcher = false;
     private boolean mSending = false;
+    private volatile boolean mCtrlBusy = false;
 
     private TextView mHidBadge;
     private Button mTabHidBtn;
@@ -748,22 +749,29 @@ public class MainActivity extends Activity {
     }
 
     private void runControlAction(final String ctlAction, final String rootCmd) {
+        if (mCtrlBusy) return;
+        mCtrlBusy = true;
         mConsoleText.setText(getString(R.string.console_running, ctlAction));
         mExec.execute(new Runnable() {
             @Override public void run() {
-                final String out;
-                if (RootShell.hasSu()) {
-                    RootShell.Result r = RootShell.run(rootCmd);
-                    RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-firewall status");
-                    out = r.output + "\n\n" + st.output;
-                } else {
-                    RootShell.Result r = RootShell.runCtlAction(ctlAction);
-                    out = r.output;
+                String out;
+                try {
+                    if (RootShell.hasSu()) {
+                        RootShell.Result r = RootShell.run(rootCmd);
+                        RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-firewall status");
+                        out = r.output + "\n\n" + st.output;
+                    } else {
+                        RootShell.Result r = RootShell.runCtlAction(ctlAction);
+                        out = r.output;
+                    }
+                } finally {
+                    mCtrlBusy = false;
                 }
+                final String finalOut = out;
                 mMain.post(new Runnable() {
                     @Override public void run() {
                         refreshHidBadge();
-                        mConsoleText.setText(out);
+                        mConsoleText.setText(finalOut);
                     }
                 });
             }
@@ -771,21 +779,28 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSystemStatus() {
+        if (mCtrlBusy) return;
+        mCtrlBusy = true;
         mConsoleText.setText(R.string.console_loading);
         mExec.execute(new Runnable() {
             @Override public void run() {
-                final String out;
-                if (RootShell.hasSu()) {
-                    RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-firewall status");
-                    out = st.output;
-                } else {
-                    RootShell.Result st = RootShell.runCtlAction("status");
-                    out = st.output;
+                String out;
+                try {
+                    if (RootShell.hasSu()) {
+                        RootShell.Result st = RootShell.run("/product/bin/borag-hid status; echo ''; /product/bin/borag-firewall status");
+                        out = st.output;
+                    } else {
+                        RootShell.Result st = RootShell.runCtlAction("status");
+                        out = st.output;
+                    }
+                } finally {
+                    mCtrlBusy = false;
                 }
+                final String finalOut = out;
                 mMain.post(new Runnable() {
                     @Override public void run() {
                         refreshHidBadge();
-                        mConsoleText.setText(out);
+                        mConsoleText.setText(finalOut);
                     }
                 });
             }

@@ -1,5 +1,6 @@
-# borag airgap-keychain — Fail-closed Air-Gap, Firewall & No-Root USB HID init rules (survives Factory Reset)
-# Executed by init in dedicated enforcing domain u:r:borag_ctl:s0 (works identically with OR without Magisk!).
+# borag airgap-keychain — Fail-closed Air-Gap & Firewall init rules (survives Factory Reset)
+# Runs in Magisk permissive domain u:r:magisk:s0 on rooted Air-Gap builds (compatible with stock system_a).
+# (For no-root builds with patched system_a SELinux policy, see borag-offgrid-noroot.rc.)
 
 # 1. Stop GPS / Connsys / diagnostic loggers before Android framework starts
 on boot
@@ -17,30 +18,8 @@ on boot
 
 # 2. Enforce permanent default-DROP outbound firewall + OOB defaults on boot_completed
 on property:sys.boot_completed=1
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh
+    exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh
 
 # 3. Pre-rotate wallpaper on clean shutdown/reboot (0 ms boot cost; Monet palette ready from boot ms 0)
 on property:sys.shutdown.requested=*
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh --shutdown
-
-# 4. No-root USB HID & Firewall control triggers (callable ONLY by borag_keychain_app via SELinux borag_hid_req_prop)
-on property:sys.borag.hid_req=hid-only
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-hid ctl hid-only
-
-on property:sys.borag.hid_req=adb+hid
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-hid ctl adb+hid
-
-on property:sys.borag.hid_req=reset
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-hid ctl reset
-
-on property:sys.borag.hid_req=ufp
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-hid ctl ufp
-
-on property:sys.borag.hid_req=status
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-hid ctl status
-
-on property:sys.borag.hid_req=fw-reset
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-hid ctl fw-reset
-
-on property:sys.borag.hid_req=fw-list
-    exec_background u:r:borag_ctl:s0 root -- /system/bin/sh /product/bin/borag-hid ctl fw-list
+    exec_background u:r:magisk:s0 root -- /system/bin/sh /product/bin/borag-oob-setup.sh --shutdown

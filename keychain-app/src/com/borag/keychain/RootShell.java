@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Dual-mode control helper:
@@ -104,21 +105,43 @@ public final class RootShell {
     }
 
     public static Result run(String cmd) {
-        StringBuilder sb = new StringBuilder();
+        final StringBuilder sb = new StringBuilder();
+        Process p = null;
         try {
             ProcessBuilder pb = new ProcessBuilder(findSu(), "-c", cmd);
             pb.redirectErrorStream(true);
-            Process p = pb.start();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (sb.length() > 0) sb.append('\n');
-                    sb.append(line);
+            p = pb.start();
+            final Process proc = p;
+            Thread reader = new Thread(new Runnable() {
+                @Override public void run() {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            synchronized (sb) {
+                                if (sb.length() > 0) sb.append('\n');
+                                sb.append(line);
+                            }
+                        }
+                    } catch (Exception ignored) {}
                 }
+            });
+            reader.start();
+            boolean finished = p.waitFor(6, TimeUnit.SECONDS);
+            if (!finished) {
+                p.destroyForcibly();
+                reader.join(500);
+                synchronized (sb) {
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append("[timeout after 6s: ").append(cmd).append("]");
+                }
+                return new Result(-2, sb.toString());
             }
-            int rc = p.waitFor();
-            return new Result(rc, sb.toString());
+            reader.join(500);
+            synchronized (sb) {
+                return new Result(p.exitValue(), sb.toString());
+            }
         } catch (Exception e) {
+            if (p != null) p.destroyForcibly();
             return new Result(-1, "su error: " + e.getMessage());
         }
     }

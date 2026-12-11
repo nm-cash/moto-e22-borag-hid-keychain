@@ -1,6 +1,8 @@
+diff --git a/drivers/misc/mediatek/typec/tcpc/tcpc_wusb3801.c b/drivers/misc/mediatek/typec/tcpc/tcpc_wusb3801.c
+index 1d0f4c155..b5a2529c0 100644
 --- a/drivers/misc/mediatek/typec/tcpc/tcpc_wusb3801.c
 +++ b/drivers/misc/mediatek/typec/tcpc/tcpc_wusb3801.c
-@@ -861,8 +861,8 @@ static int wusb3801_parse_dt(struct wusb3801_chip *chip, struct device *dev)
+@@ -861,8 +861,8 @@ static int wusb3801_tcpcdev_init(struct wusb3801_chip *chip, struct device *dev)
  		else
  			desc->role_def = val;
  	} else {
@@ -11,3 +13,90 @@
  	}
  
  	if (of_property_read_u32(np, "mt-tcpc,notifier_supply_num", &val) >= 0) {
+@@ -974,7 +974,10 @@ static int wusb3801_init_alert(struct tcpc_device *tcpc)
+ 	//huanglei add for reg 0x08& 0x0F write zero fail begin
+ 	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_02, 0x00);
+ 	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_09, 0x00);
+-	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_CONTROL0, 0x24);
++	/* Default to pure hardware Sink/UFP (0x80 = WUSB3801_SNK, IRQ enabled) so borag
++	 * deterministically enumerates as a USB Keyboard on DRP hosts (e.g. Pixel cheetah)
++	 * without ever taking Host/MTP. Runtime toggle to DRP (0x24) via borag_cc_mode sysfs. */
++	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_CONTROL0, WUSB3801_SNK);
+ 	mdelay(1);
+ 	//huanglei add for reg 0x08& 0x0F write zero fail end
+ 
+@@ -1049,6 +1052,57 @@ static ssize_t wusb3801_regdump_show(struct device *dev,
+ 
+ DEVICE_ATTR(wusb3801_regdump, S_IRUGO, wusb3801_regdump_show, NULL);
+ 
++static ssize_t borag_cc_mode_show(struct device *dev,
++				struct device_attribute *attr,
++				char *buf)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct wusb3801_chip *chip = i2c_get_clientdata(client);
++	int rc;
++
++	tcpci_lock_typec(chip->tcpc);
++	rc = i2c_smbus_read_byte_data(chip->client, WUSB3801_REG_CONTROL0);
++	tcpci_unlock_typec(chip->tcpc);
++	if (rc < 0)
++		return rc;
++
++	return snprintf(buf, PAGE_SIZE, "%s (ctrl0=0x%02x)\n",
++			((rc & WUSB3801_ROLE_MASK) == BIT_REG_CTRL0_RLE_SNK) ? "snk" : "drp",
++			rc & 0xff);
++}
++
++static ssize_t borag_cc_mode_store(struct device *dev,
++				struct device_attribute *attr,
++				const char *buf, size_t count)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct wusb3801_chip *chip = i2c_get_clientdata(client);
++	uint8_t ctrl0;
++
++	if (sysfs_streq(buf, "snk") || sysfs_streq(buf, "ufp")) {
++		ctrl0 = WUSB3801_SNK; /* 0x80: pure Rd Sink/UFP, IRQ enabled */
++	} else if (sysfs_streq(buf, "drp") || sysfs_streq(buf, "dual")) {
++		ctrl0 = 0x24; /* DRP + Try.SNK, IRQ enabled (for passive USB-C hubs) */
++	} else {
++		return -EINVAL;
++	}
++
++	tcpci_lock_typec(chip->tcpc);
++	i2c_smbus_write_byte_data(chip->client, WUSB3801_REG_CONTROL0, ctrl0);
++	/* Pulse state machine reset so CC pins cleanly re-negotiate without unplugging */
++	i2c_smbus_write_byte_data(chip->client, WUSB3801_REG_CONTROL1, BIT_REG_CTRL1_SM_RST);
++	mdelay(25);
++	i2c_smbus_write_byte_data(chip->client, WUSB3801_REG_CONTROL1, 0x00);
++	(void)i2c_smbus_read_byte_data(chip->client, WUSB3801_REG_INTERRUPT);
++	tcpci_unlock_typec(chip->tcpc);
++
++	pr_info("wusb3801: borag_cc_mode switched to %s (ctrl0=0x%02x)\n",
++		(ctrl0 == WUSB3801_SNK) ? "snk" : "drp", ctrl0);
++	return count;
++}
++
++static DEVICE_ATTR(borag_cc_mode, 0644, borag_cc_mode_show, borag_cc_mode_store);
++
+ #ifdef __TEST_CC_PATCH__
+ /************************************************************************
+  *
+@@ -1150,6 +1204,8 @@ static int wusb3801_i2c_probe(struct i2c_client *client,
+ 		ret = -ENODEV;
+ 		goto err_create_fregdump_file;
+ 	}
++	if (device_create_file(&client->dev, &dev_attr_borag_cc_mode) < 0)
++		dev_err(&client->dev, "failed to create dev_attr_borag_cc_mode\n");
+ #ifdef __TEST_CC_PATCH__
+ 	ret = device_create_file(&client->dev, &dev_attr_typec_cc_orientation);
+ 	if (ret < 0) {
+@@ -1192,6 +1248,7 @@ static int wusb3801_i2c_remove(struct i2c_client *client)
+ #ifdef __TEST_CC_PATCH__
+ 		device_remove_file(&client->dev, &dev_attr_typec_cc_orientation);
+ #endif /* __TEST_CC_PATCH__ */
++		device_remove_file(&client->dev, &dev_attr_borag_cc_mode);
+ 		device_remove_file(&client->dev, &dev_attr_wusb3801_regdump);
+ 	}
+ 
